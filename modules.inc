@@ -11,22 +11,42 @@ typedef struct {
     void (*init)(void);
     void (*update)(float);
     void (*gui)(void);
+    void (*free_gui)(void);
+    void (*init_gui)(U, U, U);
 } Guest;
 static Guest guests[GUEST_LIMIT];
-static U used_guest, n_guest, current_pack;
+static U gui_context, gui_alloc, gui_free;
+extern U forge_fs_getRomFsMountPoint(void), forge_graphics_isMenuVisible(void);
+extern U forge_input_isKeyDown(U), forge_input_isKeyPressed(U), forge_input_isKeyReleased(U);
+extern U forge_input_getStickL(void), forge_input_getStickR(void);
+static U used_guest, n_guest, current_pack, current_suit;
+static bool running(U id) { return id && (id == current_pack || id == current_suit); }
 extern void forge_log(int, const char *, ...);
 extern U forge_mem_getMainRodataAddr(void), forge_mem_getMainDataAddr(void),
     forge_mem_getMainBssAddr(void), forge_mem_getMainHeapAddr(void);
 extern bool forge_input_isReleased(U);
 extern U forge_fs_openFile(const char *, U, U *), forge_fs_readFile(U, uint64_t, void *, U),
     forge_fs_getFileSize(U, uint64_t *), forge_fs_closeFile(U), forge_fs_fileExists(const char *);
-static const char *asset_path(const char *s) {
+static const char *asset_path(const char *s, U caller) {
+    for (U i = 0; i < n_guest; i++)
+        if (caller - guests[i].start < guests[i].text && running(guests[i].id)) {
+            const char *local = from_pack(guests[i].id, s);
+            if (local)
+                return local;
+            break;
+        }
     const char *a = companion(s);
     return a ? a : s;
 }
-static U guest_open(const char *s, U mode, U *h) { return forge_fs_openFile(asset_path(s), mode, h); }
-static U guest_exists(const char *s) { return forge_fs_fileExists(asset_path(s)); }
-static U guest_img_open(const char *s, const char *mode) { return igImFileOpen(asset_path(s), mode); }
+static U guest_open(const char *s, U mode, U *h) {
+    return forge_fs_openFile(asset_path(s, (U)__builtin_return_address(0)), mode, h);
+}
+static U guest_exists(const char *s) {
+    return forge_fs_fileExists(asset_path(s, (U)__builtin_return_address(0)));
+}
+static U guest_img_open(const char *s, const char *mode) {
+    return igImFileOpen(asset_path(s, (U)__builtin_return_address(0)), mode);
+}
 
 // Each ordinary Forge hook receives a permanent, ABI-neutral forwarding entry.
 // Deactivated entries go to their own original. Never free a callback while a
@@ -45,7 +65,7 @@ static U nroutes;
 static void route_modules(U id) {
     current_pack = id;
     for (U i = 0; i < nroutes; i++)
-        __atomic_store_n(hw_targets + i, routes[i].id == id ? routes[i].handler : routes[i].original,
+        __atomic_store_n(hw_targets + i, running(routes[i].id) ? routes[i].handler : routes[i].original,
                          __ATOMIC_RELEASE);
 }
 static ForgeHook guest_hook(void *target, void *handler, PlaySource *orig) {
@@ -53,12 +73,12 @@ static ForgeHook guest_hook(void *target, void *handler, PlaySource *orig) {
     if (orig)
         *orig = 0;
     U address = (U)handler, i = nroutes;
-    if (i >= ROUTES || !current_pack || !target || !handler)
+    if (i >= ROUTES || !target || !handler)
         return none;
     U id = 0;
     for (U g = 0; g < n_guest; g++)
-        if (guests[g].id == current_pack && address - guests[g].start < guests[g].text)
-            id = current_pack;
+        if (running(guests[g].id) && address - guests[g].start < guests[g].text)
+            id = guests[g].id;
     if (!id)
         return none;
     PlaySource previous = 0;
@@ -89,6 +109,13 @@ static U guest_symbol(const char *s) {
     if (equal(s, #f))                                                                                   \
     return (U)f
     ABI(forge_log);
+    ABI(forge_fs_getRomFsMountPoint);
+    ABI(forge_graphics_isMenuVisible);
+    ABI(forge_input_isKeyDown);
+    ABI(forge_input_isKeyPressed);
+    ABI(forge_input_isKeyReleased);
+    ABI(forge_input_getStickL);
+    ABI(forge_input_getStickR);
     ABI(forge_log_trace);
     ABI(forge_mem_getMainTextAddr);
     ABI(forge_mem_getMainRodataAddr);
@@ -161,8 +188,9 @@ static bool load_guest(Asset *a) {
         if (key < 32)
             tags[key] = AT(b + dyn + 4);
     }
-    if (!tags[4] || !tags[5] || !tags[6] || tags[11] != 16 || !span(tags[4], 8, end) ||
-        !span(tags[5], tags[10], end) || tags[7] || tags[12] || tags[27] || (tags[2] && tags[20] != 17))
+    if (!tags[4] || !tags[5] || !tags[6] || ((tags[4] | tags[6]) & 3) || tags[11] != 16 ||
+        !span(tags[4], 8, end) || !span(tags[5], tags[10], end) || tags[7] || tags[12] || tags[27] ||
+        (tags[2] && tags[20] != 17))
         return false;
     U ns = AT(b + tags[4] + 4);
     static U values[2048];
@@ -197,12 +225,16 @@ static bool load_guest(Asset *a) {
                     g->init = (void *)values[j];
                 if (equal(s, "forge_onUpdate"))
                     g->update = (void *)values[j];
+                if (equal(s, "forge_onImGuiFreeRender"))
+                    g->free_gui = (void *)values[j];
+                if (equal(s, "forge_onImGuiInit"))
+                    g->init_gui = (void *)values[j];
                 if (equal(s, "forge_onImGuiRender"))
                     g->gui = (void *)values[j];
             }
         }
     }
-    if (!g->load || (!g->init && !g->update))
+    if (!(g->load && g->init) && !g->update && !g->gui && !g->free_gui)
         return false;
     for (U t = 0; t < 2; t++) {
         U pos = tags[t ? 23 : 17], n = tags[t ? 2 : 18];
@@ -233,22 +265,38 @@ static bool load_guest(Asset *a) {
     used_guest += (end + bss + 4095) & ~4095u;
     g->id = a->owner;
     n_guest++;
-    g->load(&g->info);
+    if (g->load)
+        g->load(&g->info);
     g->info.name[63] = 0;
     if (g->info.major > 2 || (g->info.major == 2 && g->info.minor)) {
         g->id = 0;
         route_modules(current_pack);
         return false;
     }
-    if (g->init)
+    if (g->load && g->init)
         g->init();
+    if (gui_context && g->init_gui)
+        g->init_gui(gui_context, gui_alloc, gui_free);
     LOG("activated pack=%u %s", g->id, g->info.name);
     return true;
 }
 
+void forge_onImGuiInit(U ctx, U alloc, U release) {
+    gui_context = ctx;
+    gui_alloc = alloc;
+    gui_free = release;
+    for (U i = 0; i < n_guest; i++)
+        if (guests[i].id && guests[i].init_gui)
+            guests[i].init_gui(ctx, alloc, release);
+}
+void forge_onImGuiFreeRender(void) {
+    for (U i = 0; i < n_guest; i++)
+        if (running(guests[i].id) && guests[i].free_gui)
+            guests[i].free_gui();
+}
 static void module_gui(void) {
     for (U i = 0; i < n_guest; i++)
-        if (current_pack && guests[i].id == current_pack && guests[i].gui)
+        if (running(guests[i].id) && guests[i].gui)
             guests[i].gui();
 }
 static void tick_pack(U id, float dt) {
@@ -267,7 +315,7 @@ static void present(U actor, U look, float dt, bool retire) {
     if (retire)
         BYTE(actor + 0x114c) = 0;
     for (U j = 0; j < 2; j++) {
-        part[j] = AT(actor + 0x23a0 + 4 * j);
+        part[j] = j && weapon_kind(actor) == 13 ? 0 : AT(actor + 0x23a0 + 4 * j);
         if (part[j]) {
             saved[j] = AT(part[j] + 0x1380);
             if (model != ~0u)
@@ -286,6 +334,14 @@ static void present(U actor, U look, float dt, bool retire) {
         if (part[j] && part[j] == AT(actor + 0x23a0 + 4 * j))
             AT(part[j] + 0x1380) = saved[j];
 }
+static void activate(U id) {
+    if (!id || indexed[id])
+        return;
+    indexed[id] = true;
+    for (U j = 1; j <= assets_used; j++)
+        if (assets[j].owner == id && assets[j].plugin && !load_guest(assets + j))
+            LOG("skipped unsupported module %s", assets[j].file + assets[j].rel);
+}
 static void module_frame(float dt) {
     U control = AT(base + 0x188ca48), manager = AT(base + 0x1885b58);
     U slot = control ? AT(control + 0x30) : 4;
@@ -296,23 +352,33 @@ static void module_frame(float dt) {
         bindings[0].file[7] != looks[look].part[0])
         look = 0;
     U id = owner[look];
-    if (current_look != look || actor != current_actor) {
-        U old = current_pack;
-        if (old && actor && current_actor == actor && k < 15)
+    U outfit = actor && member(actor) == 0 && bindings[0].actor == actor ? choices[0] : 0;
+    // Do not run a pack before the corresponding local equipment request.
+    bool bound = false;
+    for (U j = 0; j < 5; j++)
+        if (looks[outfit].part[j] && bindings[0].file[j] == looks[outfit].part[j])
+            bound = true;
+    U suit = bound ? owner[outfit] : 0;
+    __atomic_store_n(&suit_layer, suit, __ATOMIC_RELEASE);
+    if (!actor)
+        __atomic_store_n(&layer, 0, __ATOMIC_RELEASE);
+    if (current_look != look || actor != current_actor || current_suit != suit) {
+        U old = current_pack, previous = current_suit;
+        if (old && actor && current_actor == actor && k < 15 && current_look != look)
             present(actor, current_look, dt, true);
+        current_suit = suit;
         route_modules(id);
         current_actor = actor;
         current_look = look;
-        if (old)
+        if (old && !running(old))
             LOG("deactivated pack=%u", old);
-        if (id && !indexed[id]) {
-            indexed[id] = true;
-            for (U j = 1; j <= assets_used; j++)
-                if (assets[j].owner == id && assets[j].plugin)
-                    if (!load_guest(assets + j))
-                        LOG("skipped unsupported module %s", assets[j].file + assets[j].rel);
-        }
+        if (previous && !running(previous))
+            LOG("deactivated outfit=%u", previous);
+        activate(suit);
+        activate(id);
     }
+    if (suit != id)
+        tick_pack(suit, dt);
     if (id)
         present(actor, look, dt, false);
 }

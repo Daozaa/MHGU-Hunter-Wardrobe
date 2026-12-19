@@ -1,5 +1,5 @@
 // Index assets once. The game sees one read-only nativeNX layer for the current
-// local weapon. Open game handles remain valid when the layer changes.
+// local weapon and one for the player. Open game handles remain valid when the layer changes.
 #define NXROOT "app:/nativeNX/"
 #define EXTRAS 4096
 typedef struct {
@@ -17,11 +17,10 @@ static Archive *side_archive(const char *path) {
             return assets[j].merged;
     return 0;
 }
-static U owner[CAP + 1], buckets[512], layer;
+static U owner[CAP + 1], buckets[512], layer, suit_layer;
 static bool indexed[CAP + 1];
 static U key_asset(U id, const char *s) { return (crc(s) ^ id) & 511; }
-static const char *companion(const char *s) {
-    U id = __atomic_load_n(&layer, __ATOMIC_ACQUIRE);
+static const char *from_pack(U id, const char *s) {
     if (!id || !prefix(s, NXROOT))
         return 0;
     s += sizeof(NXROOT) - 1;
@@ -32,6 +31,11 @@ static const char *companion(const char *s) {
     }
     return 0;
 }
+static const char *companion(const char *s) {
+    const char *path = from_pack(__atomic_load_n(&layer, __ATOMIC_ACQUIRE), s);
+    return path ? path : from_pack(__atomic_load_n(&suit_layer, __ATOMIC_ACQUIRE), s);
+}
+static void select_outfit(U id) { __atomic_store_n(&suit_layer, owner[id], __ATOMIC_RELEASE); }
 static void select_files(U id) { __atomic_store_n(&layer, owner[id], __ATOMIC_RELEASE); }
 static void discover(U id, char *path, U root, U depth) {
     if (depth >= 12 || assets_used >= EXTRAS || total_scanned >= 40000)
@@ -55,13 +59,15 @@ static void discover(U id, char *path, U root, U depth) {
         const char *rel = path + root;
         if (!it->kind) {
             if (!append(path, 384, "/") || prefix(rel, "skin/") || prefix(rel, "wardrobe/") ||
-                prefix(rel, "arc/player/") || (prefix(rel, "plugins/") && depth))
+                prefix(rel, "arc/player/com/f/") || prefix(rel, "arc/player/com/m/") ||
+                prefix(rel, "anime_toon/"))
                 continue;
             discover(id, path, root, depth + 1);
             continue;
         }
         bool plugin = prefix(rel, "plugins/") && depth == 1 && ends(rel, ".nro");
-        if (prefix(rel, "plugins/") && !plugin)
+
+        if (!plugin && ends(rel, ".nro"))
             continue;
         if (plugin && (equal(it->name, "hunter_expression.nro") || equal(it->name, "purple_lib.nro") ||
                        equal(it->name, "wardrobe.nro")))
@@ -94,11 +100,9 @@ static void discover(U id, char *path, U root, U depth) {
 }
 static void index_files(void) {
     for (U i = 1; i <= count; i++) {
-        if (!looks[i].weapon)
-            continue;
         owner[i] = i;
         for (U j = 1; j < i; j++)
-            if (looks[j].weapon && equal(looks[j].dir, looks[i].dir)) {
+            if (equal(looks[j].dir, looks[i].dir)) {
                 owner[i] = owner[j];
                 break;
             }
@@ -115,5 +119,5 @@ static void index_files(void) {
             if (length(looks[i].name) < 58)
                 append(looks[i].name, 64, " [NRO]");
         }
-    LOG("weapon companions %u", assets_used);
+    LOG("outfit companions %u", assets_used);
 }

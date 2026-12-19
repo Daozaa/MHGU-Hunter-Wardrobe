@@ -75,6 +75,7 @@ static bool with_plugin[CAP + 1];
 #include "expression.inc"
 static const char *companion(const char *s);
 static void select_files(U id);
+static void select_outfit(U id);
 #include "archive.inc"
 #include "scan.inc"
 #include "catalog.inc"
@@ -84,7 +85,7 @@ static void select_files(U id);
 #include "modules.inc"
 void forge_onLoad(ForgeInfo *p) {
     p->major = 1;
-    p->minor = 2;
+    p->minor = 3;
     p->patch = 0;
     cp(p->name, "Hunter Wardrobe", 16);
 }

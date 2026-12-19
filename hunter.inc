@@ -5,6 +5,28 @@ static U (*prepare)(U, U, U);
 static U (*lookup)(U, U);
 static U (*step)(U);
 static U revision = 1;
+// Only the title-area update immediately following a save-card update may
+// claim a type-2 actor. Title demos and shop/creation models share this type.
+static U (*title_update)(U), (*card_update)(U);
+static U card_frame;
+static bool in_title, card_open;
+static U title_tick(U area) {
+    bool old = in_title;
+    in_title = true;
+    U r = title_update(area);
+    in_title = old;
+    return r;
+}
+static U card_tick(U menu) {
+    U phase = AT(menu + 0x3c);
+    card_open = phase >= 10 && phase <= 17;
+    card_frame = frame;
+    return card_update(menu);
+}
+static bool save_preview(U actor) {
+    return actor && in_title && card_open && frame - card_frame <= 2 && AT(actor + 0x13c8) == 2 &&
+           !(BYTE(actor + 0x13cc) & 8);
+}
 static U weapon_kind(U actor) {
     U eq = AT(actor + 0x13c4);
     return eq ? BYTE(eq + 0x4d4) : 255;
@@ -54,12 +76,12 @@ static U pick(U actor, U slot) {
 typedef struct {
     U actor, file[9];
 } Binding;
-static Binding bindings[4];
+static Binding bindings[4], preview_binding;
 static Binding *binding(U actor) {
     U m = member(actor);
-    if (m >= 4)
+    Binding *b = m < 4 ? bindings + m : save_preview(actor) ? &preview_binding : 0;
+    if (!b)
         return 0;
-    Binding *b = bindings + m;
     if (b->actor != actor) {
         b->actor = actor;
         for (U i = 0; i < 9; i++)
@@ -69,8 +91,10 @@ static Binding *binding(U actor) {
 }
 static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     U q = 0;
+    if ((kind == 42 || kind == 44) && slot < 5 && member(actor) == 0)
+        select_outfit(choices[0]);
     if ((kind == 42 || kind == 44) && slot < 5)
-        q = pick(actor, slot);
+        q = save_preview(actor) ? looks[choices[0]].part[slot] : pick(actor, slot);
     if (kind == 34) {
         q = pick(actor, 7);
         if (member(actor) == 0) {
@@ -81,9 +105,11 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     if (kind == 34 || ((kind == 42 || kind == 44) && slot < 5)) {
         Binding *b = binding(actor);
         if (b) {
-            if (kind == 34)
-                b->file[7] = b->file[8] = q;
-            else
+            if (kind == 34) {
+                // The glaive uses an independent kind 36 ticket for the Kinsect.
+                b->file[7] = q;
+                b->file[8] = slot == 13 ? 0 : q;
+            } else
                 b->file[slot] = q;
         }
     }
@@ -112,6 +138,8 @@ static U part_resources(U actor, U slot, U part) {
     sequence = 0;
     U outer_model = prepared_model;
     prepared_model = 0;
+    if (slot == 8 && weapon_kind(actor) == 13)
+        active_file = 0;
     U r = prepare(actor, slot, part);
     // Renderer callbacks may check the original model path. Wait until
     // material resolution is complete. Leave cache keys and MRLs private.
@@ -179,6 +207,9 @@ static U update_actor(U a) {
         }
         if (seen[m] != revision) {
             U dirty = (armor[m] != choices[m] ? 62 : 0) | (w[m] != weap ? 1 : 0);
+            // Refresh the arm attachment through GU after a full outfit swap.
+            if (kind == 13 && (dirty & 62))
+                dirty |= 1;
             bool idle = true;
             for (U slot = 0; slot < 9; slot++) {
                 if (slot == 5 || slot == 6 || !(dirty & (slot < 5 ? 62 : 1)))
@@ -201,6 +232,8 @@ static U update_actor(U a) {
 #define LINK(off, handler, original)                                                                    \
     forge_hook_create((void *)GU(off), (void *)handler, (void *)&original)
 static bool install_routes(void) {
+    LINK(0x3da8fc, title_tick, title_update);
+    LINK(0x3e21b8, card_tick, card_update);
     LINK(0x15339c, route_path, path_builder);
     LINK(0x152960, read_resource, lookup);
     LINK(0x288d10, part_resources, prepare);

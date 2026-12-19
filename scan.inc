@@ -122,7 +122,8 @@ static bool scan_outfit(const char *dir) {
             U end = length(path);
             while (count < CAP && !read_dir(&num, entry + 1, subdir, 1) && num == 1) {
                 entry[1].name[769] = 0;
-                if (entry[1].kind && ends(entry[1].name, ".arc")) {
+                if (entry[1].kind && ends(entry[1].name, ".arc") &&
+                    !(w == 13 && entry[1].name[0] == 'g')) {
                     path[end] = 0;
                     if (append(path, 360, entry[1].name))
                         add_look(dir, path + len, w + 1);
