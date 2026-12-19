@@ -67,19 +67,24 @@ static U crc(const char *s) {
 #define LIMIT 999
 typedef struct {
     char dir[256], name[64];
-    U id, weapon, part[5];
+    U id, weapon, part[5], model;
 } Look;
 static Look looks[CAP + 1];
-static U count, choices[4], weapons[15], keys = 1;
+static U count, choices[4], weapons[15], keys = 1, run_plugins = 1;
+static bool with_plugin[CAP + 1];
 #include "expression.inc"
+static const char *companion(const char *s);
+static void select_files(U id);
 #include "archive.inc"
 #include "scan.inc"
 #include "catalog.inc"
 #include "hunter.inc"
 #include "menu.inc"
+#include "overlay.inc"
+#include "modules.inc"
 void forge_onLoad(ForgeInfo *p) {
     p->major = 1;
-    p->minor = 1;
+    p->minor = 2;
     p->patch = 0;
     cp(p->name, "Hunter Wardrobe", 16);
 }
@@ -109,6 +114,7 @@ void purplelib_on_register(const Api *a) {
 void forge_onUpdate(float dt) {
     if (!active)
         return;
+    module_frame(dt);
     expression_update(dt);
     controls();
 }

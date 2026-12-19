@@ -10,7 +10,7 @@ PHDRS {
 
 SECTIONS {
   . = 0;
-  .text : { BYTE(0); . = 0xA0; *(.text .text.*) } :text
+  .text : { BYTE(0); . = 0xA0; *(.text .text.*) . = ALIGN(4096); hw_modules = .; . += 0x200000; } :text
   .plt : { *(.plt .plt.*) } :text
   . = ALIGN(0x1000);
   .rodata : { *(.rodata .rodata.*) } :rodata

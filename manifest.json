@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "Daozaa/HunterWardrobe",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "猎人衣橱",
   "authors": ["Daozaa"],
-  "description": "LB + 十字键左右切换外观。外观放入 romfs/nativeNX/skin/mods。含 Purple-lib r40。",
+  "description": "LB + 十字键左右切换外观。外观整包放入 romfs/nativeNX/skin/mods。支持武器特效插件，请只使用可信 NRO。内含 Purple-lib r40。",
   "requires": {},
   "conflicts": {
     "PurplefinNeptuna/skin-loader": "*",

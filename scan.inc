@@ -9,7 +9,17 @@ static void add_look(const char *dir, const char *rel, U wp) {
         return;
     U ix = count + 1;
     Look *l = &looks[ix];
+    cp(l->dir, dir, length(dir) + 1);
     l->weapon = wp;
+    l->model = ~0u;
+    if (wp) {
+        const char *n = rel;
+        for (const char *p = rel; *p; p++)
+            if (*p == '/')
+                n = p + 1;
+        if (length(n) == 7 && (U)(n[0] - '0') < 10 && (U)(n[1] - '0') < 10 && (U)(n[2] - '0') < 10)
+            l->model = 100 * (n[0] - '0') + 10 * (n[1] - '0') + n[2] - '0';
+    }
     l->id = crc(dir) ^ crc(rel);
     if (!l->id)
         l->id = ix;
@@ -33,7 +43,6 @@ static void add_look(const char *dir, const char *rel, U wp) {
         return;
     if (!wp && !l->part[4] && any < 2)
         LOG("single part look %u", ix);
-    cp(l->dir, dir, length(dir) + 1);
     const char *name = dir + sizeof(ROOT) - 1;
     char raw[256];
     U j = 0;

@@ -14,7 +14,7 @@ typedef struct {
     Byte *mem;
 } Span;
 typedef struct {
-    char file[360];
+    char file[384], stock[384];
     U span_count, size, hash[2], types;
     Span *spans;
 } Archive;
@@ -93,28 +93,26 @@ static bool material(U f, Archive *a, Entry *e, U id) {
     section(a, 0, data, len + 11);
     return true;
 }
-static bool plan(U f, Archive *a, U id, U slot) {
-    Byte h[12];
-    uint64_t sz;
-    if (size_game(&sz, f) || sz > 256u * 1024 * 1024 || !read_at(f, 0, h, 12) || AT(h) != 0x435241)
+#include "merge.inc"
+static bool plan(U f, Archive *a, U id, U stock) {
+    U n = 0;
+    Entry *e = directory(f, stock, a, &n);
+    if (!e)
         return false;
-    U n = AT(h + 4) >> 16;
-    if (!n || n > 512)
-        return false;
-    U first = n * 80 + 12;
-    Byte *b = space(first);
-    a->spans = space((n + 1) * sizeof(Span));
-    if (!b || !a->spans || !read_at(f, 0, b, first))
-        return false;
-    section(a, 0, b, first);
-    Entry *e = (void *)(b + 12);
+    // A sparse weapon can add a texture missing from the original archive.
+    // GU resolves texture references when it reads the material.
+    if (stock && n > 1) {
+        U pos = 0;
+        for (U i = 0; i < n; i++)
+            if (e[i].type == TEX) {
+                Entry item = e[i];
+                for (U j = i; j > pos; j--)
+                    cp(e + j, e + j - 1, sizeof(Entry));
+                cp(e + pos++, &item, sizeof(Entry));
+            }
+    }
     U models = 0;
     for (U i = 0; i < n; i++) {
-        U l = 0;
-        while (l < 64 && e[i].name[l])
-            l++;
-        if (!l || l == 64 || e[i].offset > sz || e[i].packed > sz - e[i].offset)
-            return false;
         if (e[i].type == MOD) {
             if (models >= 2 || !tag(e[i].name, id, false))
                 return false;
@@ -142,7 +140,9 @@ static bool plan(U f, Archive *a, U id, U slot) {
             a->types |= r->type == CTC ? 1 : r->type == CCL ? 2 : r->type == XFS ? 4 : 8;
         }
         if (r->type == MRL) {
-            if (!material(f, a, r, id))
+            U src = r->offset & FROM_BASE ? stock : f;
+            r->offset &= ~FROM_BASE;
+            if (!material(src, a, r, id))
                 return false;
         } else
             section(a, r->offset, 0, r->packed);
@@ -157,7 +157,27 @@ static U add_file(const char *path, U id, U slot) {
     Archive *a = &arcs[nfiles + 1];
     U saved = cursor;
     a->size = a->types = a->span_count = a->hash[0] = a->hash[1] = 0;
-    bool ok = plan(f, a, id, slot);
+    U stock = 0;
+    a->stock[0] = 0;
+    if (looks[id].weapon) {
+        char original[384] = "app:/nativeNX/";
+        U root = length(looks[id].dir);
+        if (append(original, sizeof(original), path + root) && !open_game(&stock, original, 1))
+            cp(a->stock, original, length(original) + 1);
+        else
+            stock = 0;
+    }
+    bool ok = plan(f, a, id, stock);
+    if (stock)
+        close_game(stock);
+    if (ok) {
+        bool needs = false;
+        for (U j = 0; j < a->span_count; j++)
+            if (a->spans[j].file & FROM_BASE)
+                needs = true;
+        if (!needs)
+            a->stock[0] = 0;
+    }
     close_game(f);
     if (!ok) {
         cursor = saved;
@@ -169,7 +189,7 @@ static U add_file(const char *path, U id, U slot) {
 }
 // A private virtual ARC streams all original payloads verbatim except its directory and MRL.
 static struct {
-    U h;
+    U h, stock;
     Archive *a;
 } streams[80];
 static Archive *file_by_path(const char *s) {
@@ -194,10 +214,21 @@ static Archive *file_for(U h) {
             return streams[i].a;
     return 0;
 }
+static Archive *side_archive(const char *path);
 static U virtual_open(U *out, const char *s, int mode) {
     Archive *a = file_by_path(s);
-    if (!a)
-        return open_game(out, s, mode);
+    if (!a) {
+        const char *alt = mode == 1 ? companion(s) : 0;
+        if (alt) {
+            LOG("sidecar %s", s);
+            a = side_archive(alt);
+        }
+        if (!a) {
+            if (alt && !open_game(out, alt, mode))
+                return 0;
+            return open_game(out, s, mode);
+        }
+    }
     if (mode != 1)
         return 0x202;
     U result = open_game(out, a->file, mode);
@@ -208,6 +239,12 @@ static U virtual_open(U *out, const char *s, int mode) {
         if (__atomic_compare_exchange_n(&streams[i].h, &v, ~0u, false, __ATOMIC_ACQUIRE,
                                         __ATOMIC_RELAXED)) {
             streams[i].a = a;
+            streams[i].stock = 0;
+            if (a->stock[0] && open_game(&streams[i].stock, a->stock, 1)) {
+                __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
+                close_game(*out);
+                return 0x202;
+            }
             __atomic_store_n(&streams[i].h, *out, __ATOMIC_RELEASE);
             __atomic_add_fetch(&live_count, 1, __ATOMIC_RELEASE);
             return 0;
@@ -218,12 +255,17 @@ static U virtual_open(U *out, const char *s, int mode) {
 }
 static U virtual_kind(U *out, const char *s) {
     Archive *a = file_by_path(s);
+    const char *alt = a ? 0 : companion(s);
+    if (alt && !kind_game(out, alt))
+        return 0;
     return kind_game(out, a ? a->file : s);
 }
 static void virtual_close(U h) {
     if (__atomic_load_n(&live_count, __ATOMIC_ACQUIRE))
         for (U i = 0; i < 80; i++)
             if (h && __atomic_load_n(&streams[i].h, __ATOMIC_ACQUIRE) == h) {
+                if (streams[i].stock)
+                    close_game(streams[i].stock);
                 __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
                 __atomic_sub_fetch(&live_count, 1, __ATOMIC_RELEASE);
                 break;
@@ -256,8 +298,19 @@ static U virtual_read(U *got, U h, uint64_t off, void *buf, U n) {
             z = n;
         if (s->mem)
             cp(out, s->mem + q, z);
-        else if (!read_at(h, s->file + q, out, z))
-            return 0x202;
+        else {
+            U src = h;
+            if (s->file & FROM_BASE) {
+                src = 0;
+                for (U j = 0; j < 80; j++)
+                    if (__atomic_load_n(&streams[j].h, __ATOMIC_ACQUIRE) == h) {
+                        src = streams[j].stock;
+                        break;
+                    }
+            }
+            if (!src || !read_at(src, (s->file & ~FROM_BASE) + q, out, z))
+                return 0x202;
+        }
         pos += z;
         out += z;
         n -= z;

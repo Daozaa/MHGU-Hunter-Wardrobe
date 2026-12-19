@@ -66,7 +66,7 @@ static bool source_file(U ix, char *out, const char *file) {
 }
 // Read only the constant data from workflow expressions. No embedded plugin is run.
 // A section is 68 bytes, followed by sorted 12-byte coordinate changes.
-static uint32_t temp[1024 * 1024];
+
 static unsigned used;
 static void import_expression(unsigned ix) {
     char path[512];
@@ -76,7 +76,8 @@ static void import_expression(unsigned ix) {
     if (!f)
         return;
     uint64_t size = igImFileGetSize(f);
-    bool ok = size >= 128 && size <= sizeof(temp) && igImFileRead(temp, size, 1, f) == 1;
+    uint32_t *temp = (uint32_t *)pool;
+    bool ok = size >= 128 && size <= 4u * 1024 * 1024 && igImFileRead(temp, size, 1, f) == 1;
     igImFileClose(f);
     if (!ok || temp[4] != 0x304f524e || temp[10] >= size || temp[11] > size - temp[10] || (temp[10] & 3))
         return;

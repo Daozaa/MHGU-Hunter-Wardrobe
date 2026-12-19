@@ -71,8 +71,13 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     U q = 0;
     if ((kind == 42 || kind == 44) && slot < 5)
         q = pick(actor, slot);
-    if (kind == 34)
+    if (kind == 34) {
         q = pick(actor, 7);
+        if (member(actor) == 0) {
+            U k = weapon_kind(actor);
+            select_files(q && k < 15 ? weapons[k] : 0);
+        }
+    }
     if (kind == 34 || ((kind == 42 || kind == 44) && slot < 5)) {
         Binding *b = binding(actor);
         if (b) {
@@ -98,14 +103,30 @@ static U route_path(U mgr, U out, U kind, U slot, U number) {
     ((U (*)(U, const char *, ...))GU(0x7c8ce0))(out, "%s", name);
     return 1;
 }
-static U active_file, active_slot, sequence;
+static U active_file, active_slot, sequence, prepared_model;
 static U part_resources(U actor, U slot, U part) {
     U prev = active_file, old = active_slot, order = sequence;
     Binding *b = binding(actor);
     active_file = b && slot < 9 ? b->file[slot] : 0;
     active_slot = slot;
     sequence = 0;
+    U outer_model = prepared_model;
+    prepared_model = 0;
     U r = prepare(actor, slot, part);
+    // Renderer callbacks may check the original model path. Wait until
+    // material resolution is complete. Leave cache keys and MRLs private.
+    if (prepared_model && slot >= 7 && slot <= 8) {
+        U k = weapon_kind(actor);
+        if (k < 15 && with_plugin[weapons[k]]) {
+            char *name = (char *)(prepared_model + 8);
+            U n = 0;
+            while (n < 64 && name[n])
+                n++;
+            if (n < 64 && n >= 6 && prefix(name + n - 6, "_HW"))
+                name[n - 6] = 0;
+        }
+    }
+    prepared_model = outer_model;
     active_file = prev;
     active_slot = old;
     sequence = order;
@@ -141,6 +162,8 @@ static U read_resource(U manager, U key) {
     U res = ((U (*)(U, U, U, U))fn)(cache, fn, hash, type);
     LOG("supply file=%u part=%u key=%x type=%x hash=%x result=%x", active_file, active_slot, key, type,
         hash, res);
+    if (type == MOD && active_slot >= 7)
+        prepared_model = res;
     return res;
 }
 static U update_actor(U a) {

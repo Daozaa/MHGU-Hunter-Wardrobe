@@ -1,3 +1,4 @@
+static void index_files(void);
 static DirItem entries[13][4];
 static U total_scanned;
 static bool scan_folder(char *path, U depth) {
@@ -42,6 +43,7 @@ static void scan(void) {
     init_text();
     char path[360] = ROOT;
     scan_folder(path, 0);
+    index_files();
     unsigned file = igImFileOpen("app:/nativeNX/wardrobe/paths.bin", "rb+");
     if (file) {
         U hdr[2] = {0x314d5748, count};

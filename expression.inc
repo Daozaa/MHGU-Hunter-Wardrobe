@@ -39,6 +39,9 @@ struct Model {
 static struct Model models[200];
 static unsigned nmodels, frame;
 static uint32_t blob[1024 * 1024 + 2];
+// The startup parser finishes before any vertex hooks are installed.
+#define POOL_BYTES (40u * 1024 * 1024)
+static uint8_t pool[POOL_BYTES] __attribute__((aligned(16)));
 #include "library.inc"
 
 #define STEPS 4
@@ -236,8 +239,7 @@ static bool matches(const uint8_t *a, const uint8_t *b) {
 }
 
 // Immutable while a draw can still reference it. Keep an eight-frame grace period.
-#define POOL_BYTES (40u * 1024 * 1024)
-static uint8_t pool[POOL_BYTES] __attribute__((aligned(16)));
+
 struct Cache {
     unsigned key, offset, length, last;
 };
@@ -433,7 +435,9 @@ static void expression_update(float elapsed) {
         update_voice();
 #endif
 }
+static void module_gui(void);
 void forge_onImGuiRender(void) {
+    module_gui();
     if (!nmodels)
         return;
     if (!igCollapsingHeader_TreeNodeFlags("人物表情##ShapeKeyDemo", 0))

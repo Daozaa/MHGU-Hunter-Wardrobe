@@ -9,7 +9,7 @@ static bool shown(void) {
            (api->options_shown(&main_menu) || api->options_shown(&party) || api->options_shown(&guns));
 }
 static void config(bool write) {
-    U data[21] = {0x32435748, keys};
+    U data[21] = {0x32435748, keys | (!run_plugins << 1)};
     U f = igImFileOpen("app:/nativeNX/wardrobe/choices.bin", write ? "rb+" : "rb");
     if (!f) {
         LOG("choices.bin inaccessible");
@@ -22,6 +22,7 @@ static void config(bool write) {
             LOG("choices.bin not writable");
     } else if (igImFileRead(data, sizeof(data), 1, f) == 1 && data[0] == 0x32435748) {
         keys = data[1] & 1;
+        run_plugins = !(data[1] & 2);
         for (U i = 0; i < 19; i++)
             for (U j = 1; j <= count; j++)
                 if (data[2 + i] == looks[j].id && looks[j].weapon == (i < 4 ? 0 : i - 3)) {
@@ -51,10 +52,12 @@ static bool row(void *c, U lang, U i, Row *r) {
     static const char *slots[] = {"1  玩家", "2  队友", "3  队友", "4  队友"};
     static const char *enabled[] = {"关闭", "开启"};
     static const char *none[] = {"未安装"};
-    if (i >= (c == &guns ? 14 : 4))
+    if (i >= (c == &guns ? 14 : c == &main_menu ? 5 : 4))
         return false;
     if (c == &main_menu && i) {
-        if (i == 3)
+        if (i == 4)
+            *r = (Row){"武器插件", "仅运行所选武器附带的 NRO。请只使用可信来源。", enabled, 2};
+        else if (i == 3)
             *r = (Row){"切换快捷键", "按住 L (LB)，轻按十字键左或右。", enabled, 2};
         else
             *r = (Row){i == 1 ? "联机队友外观" : "武器外观",
@@ -80,7 +83,7 @@ static bool row(void *c, U lang, U i, Row *r) {
 }
 static U get(void *c, U i) {
     if (c == &main_menu && i)
-        return i == 3 ? keys : 0;
+        return i == 3 ? keys : i == 4 ? run_plugins : 0;
     U k = c == &guns ? kind_at(i) + 1 : 0, v = k ? weapons[k - 1] : choices[i];
     for (U p = 1; p <= rows[k]; p++)
         if (ids[k][p] == v)
@@ -91,7 +94,9 @@ static void choose(void *c, U i, U v) {
     U k = c == &guns ? kind_at(i) + 1 : 0;
     if (c == &main_menu && (i == 1 || i == 2))
         return;
-    if (c == &main_menu && i == 3)
+    if (c == &main_menu && i == 4)
+        run_plugins = v & 1;
+    else if (c == &main_menu && i == 3)
         keys = v & 1;
     else if (v <= rows[k]) {
         if (k)
@@ -108,7 +113,7 @@ static Opt menu(void *c, U n, const Opt *parent, U i) {
     return (Opt){sizeof(Opt), c, title, n, row, get, choose, 0, 0, noop, 0, parent, i};
 }
 static void setup(void) {
-    main_menu = menu(&main_menu, 4, 0, 0);
+    main_menu = menu(&main_menu, 5, 0, 0);
     party = menu(&party, 4, &main_menu, 1);
     guns = menu(&guns, 14, &main_menu, 2);
     bool ok = api->add_options(&main_menu) && api->add_options(&party) && api->add_options(&guns);

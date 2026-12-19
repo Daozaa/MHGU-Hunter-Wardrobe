@@ -1,12 +1,12 @@
-# MHGU 猎人衣橱 1.1.0
+# MHGU 猎人衣橱 1.2.0
 
-在游戏里切换猎人和武器外观，无需穿上原 MOD 指定的防具。外观只在本机显示，装备数据和存档保持原样。
+在游戏里切换猎人和武器外观，无需穿上原 MOD 指定的防具。衣橱只在本机替换外观，保留实际装备。第三方武器插件的行为由插件作者决定。
 
-[下载单文件夹安装包](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v1.1.0) · [源码](https://github.com/Daozaa/MHGU-Hunter-Wardrobe)
+[下载单文件夹安装包](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases) · [源码](https://github.com/Daozaa/MHGU-Hunter-Wardrobe)
 
 ## 安装
 
-1. 退出游戏。下载发布页中的 `MHGU_Hunter_Wardrobe_v1.1.0.zip`，把里面的 `MHGU_Wardrobe_Forge` 放进启动器的 `mods`。随包附有 Purple-lib r40，无需另装。已单独安装 Purple-lib 或旧版衣橱的玩家，请先停用旧副本。升级测试版时请先备份旧目录，移走整个旧目录，再恢复自己的外观文件夹。
+1. 退出游戏。下载发布页中的 `MHGU_Hunter_Wardrobe_v1.2.0.zip`，把里面的 `MHGU_Wardrobe_Forge` 放进启动器的 `mods`。随包附有 Purple-lib r40，无需另装。已单独安装 Purple-lib 或旧版衣橱的玩家，请先停用旧副本。从 1.1.0 升级时先备份，替换 `manifest.json`、`README.md` 和 `romfs/nativeNX/plugins/wardrobe.nro` 即可，保留原有外观和选择。
 2. 打开 `MHGU_Wardrobe_Forge/romfs/nativeNX/skin/mods/`，把每个外观解压成单独的子文件夹，保留里面的 `romfs`。请停用启动器顶层的同一份外观。安装包不含外观。
 3. 启动游戏，进入村庄。在「选项 → Mod 选项 → 猎人衣橱」选择外观。首次默认原版。新增、删除或重命名文件夹后重启游戏刷新列表。已识别的外观可在村庄和任务中实时切换。
 
@@ -19,7 +19,11 @@ mods/MHGU_Wardrobe_Forge/romfs/nativeNX/
 └── skin/mods/
     ├── 外观甲/romfs/nativeNX/arc/player/com/f/001/helm.arc
     ├── 外观乙/romfs/nativeNX/arc/player/com/f/001/helm.arc
-    └── 太刀甲/romfs/nativeNX/arc/weapon/w07/026.arc
+    └── 太刀甲/romfs/nativeNX/
+        ├── arc/weapon/w07/026.arc
+        ├── arc/forge/…
+        ├── plugins/…nro
+        └── sound/…
 ```
 
 图中只展示部分文件。请保留整套 ARC、表情、法线和遮罩文件。可以在外观文件夹内、与 `romfs` 同级放入 UTF-8 的 `name.txt` 指定简称，建议使用简短名称。
@@ -32,9 +36,19 @@ mods/MHGU_Wardrobe_Forge/romfs/nativeNX/
 - **表情**　兼容部分工作流生成的 `hunter_expression.nro`，只读取符合格式的顶点变化数据。支持自动眨眼，单人任务攻击发声时可联动口型。可在 Forge 的「人物表情」切换开关，Windows 可用 End 手动切换强度。
 - **材质**　可选装 [Anime Toon](https://github.com/Daozaa/MHGU-Anime-Toon/releases/latest) 和 [人物渲染修复 1.12](https://github.com/Daozaa/MHGU-Character-Render-Fix/releases/tag/v1.12)。两套外观即使都替换 001，也会从各自目录读取 ATN 法线与 ATM 遮罩。
 
+## 武器特效
+
+把作者提供的整套武器文件夹放进衣橱，保留同一 `romfs/nativeNX` 下的 `arc`、`plugins`、`sound` 等目录。若压缩包最外层直接是 `romfs`，先给它建一个独立文件夹。人物和武器分开打包时分别放入、分别选择。无需把同一武器的 NRO 再装到启动器顶层。独立前置仍按作者说明安装。
+
+- 名称后的 `[NRO]` 表示发现附带插件。主菜单「武器插件」默认开启，可关闭以只用资源。**只使用可信来源**。NRO 是可执行代码，可以修改游戏行为。关闭后会暂停衣橱调度的插件，完全清除其状态请重启游戏。
+- 每个武器种类独立记住选择。仅当前本机武器对应的文件夹接收更新、界面和受支持的钩子。切换时通知旧插件收刀、撤下武器，再停用其回调。一个文件夹中的多个 NRO 视为同一组。不同方案请分开放。
+- 武器 ARC 与原版同路径的条目合并，优先使用外观自带资源。配套文件按当前武器路径读取。已缓存的音效、粒子和第三方直接写入的全局状态可能持续至换区、重新进任务或重启。衣橱无法保证任意插件都能隔离，也不会替插件同步联机效果。
+- 支持一部分 ARM32 Forge NRO 的初始化、逐帧更新、界面、文件、输入与普通函数钩子。每次启动共用 2 MiB 模块空间、64 个模块和 32 个钩子，最多索引 4096 个配套文件，最多为 256 个配套 ARC 建立合并表。停用后保留模块供下次切回。需要启动期注册、特殊重定位、其他插件导出、未支持的接口或特定装备数据的插件可能无法生效。未实现启动器的整套依赖与加载顺序管理。源码包、主机 DLL 和构建脚本不会执行。
+- 日志中的 `activated pack` 表示插件已加载，`skipped unsupported module` 表示跳过插件。模型能显示不代表所有动态效果都已触发。
+
 ## 兼容范围
 
-目标为 MHGU 1.4.0 游戏数据、内置 Forge 的 Windows Recomp 0.22.3。村庄和任务 101 验证了人物切换、大剑和太刀样本。独立版的真实多人房间、其他武器种类和 Android 尚未实机验证。安卓需要启动器提供兼容的 Forge、游戏文件接口和可写的 MOD 配置目录。
+目标为 MHGU 1.4.0 游戏数据、内置 Forge 的 Windows Recomp 0.22.3。村庄和任务 101 测试了人物切换以及太刀、双剑、大锤、斩斧和大剑样本。独立版的真实多人房间、其他武器种类和 Android 尚未实机验证。安卓需要启动器提供兼容的 Forge、游戏文件接口和可写的 MOD 配置目录。
 
 识别标准玩家 f/m 三位套号、武器 w00 至 w14（跳过 w05）的原生 ARC。支持每个 ARC 至多两个模型、512 个条目，以及小于 64 KiB 的压缩和解压后 MRL。缺少的部位沿用游戏装备。非标准目录、过长路径、特殊材质或需要执行其他插件的外观可能无法完整显示。最多识别 200 条外观和 999 个 ARC，受内存与路径长度限制。优先使用简短文件夹名。
 
