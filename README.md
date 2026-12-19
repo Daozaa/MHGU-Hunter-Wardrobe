@@ -2,11 +2,11 @@
 
 在游戏里切换猎人和武器外观，无需穿上原 MOD 指定的防具。外观只在本机显示，装备数据和存档保持原样。
 
-[下载单文件夹安装包](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v1.1.0) · [源码](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/tree/v1.1.0)
+[下载单文件夹安装包](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v1.1.0) · [源码](https://github.com/Daozaa/MHGU-Hunter-Wardrobe)
 
 ## 安装
 
-1. 退出游戏。下载发布页中的 `MHGU_Hunter_Wardrobe_v1.1.0.zip`，把里面的 `MHGU_Wardrobe_Forge` 放进启动器的 `mods`。随包附有 Purple-lib r40，无需另装。请停用单独的 Purple-lib、Skin Loader 和旧版衣橱，避免重复加载。升级测试版时请先备份旧目录，移走整个旧目录，再恢复自己的外观文件夹。
+1. 退出游戏。下载发布页中的 `MHGU_Hunter_Wardrobe_v1.1.0.zip`，把里面的 `MHGU_Wardrobe_Forge` 放进启动器的 `mods`。随包附有 Purple-lib r40，无需另装。已单独安装 Purple-lib 或旧版衣橱的玩家，请先停用旧副本。升级测试版时请先备份旧目录，移走整个旧目录，再恢复自己的外观文件夹。
 2. 打开 `MHGU_Wardrobe_Forge/romfs/nativeNX/skin/mods/`，把每个外观解压成单独的子文件夹，保留里面的 `romfs`。请停用启动器顶层的同一份外观。安装包不含外观。
 3. 启动游戏，进入村庄。在「选项 → Mod 选项 → 猎人衣橱」选择外观。首次默认原版。新增、删除或重命名文件夹后重启游戏刷新列表。已识别的外观可在村庄和任务中实时切换。
 
@@ -30,7 +30,7 @@ mods/MHGU_Wardrobe_Forge/romfs/nativeNX/
 - **联机队友外观**　1 号与玩家外观共用设置。2 至 4 号按房间席位排除自己后排序，保留空位。换房间后相同位置可能是另一位玩家。不会把文件或选择发送给队友。
 - **武器外观**　按 14 个武器种类分别设置，仅应用于自己，使用同类武器时生效。建议使用包含刀鞘或盾牌等配套部件的完整 ARC。
 - **表情**　兼容部分工作流生成的 `hunter_expression.nro`，只读取符合格式的顶点变化数据。支持自动眨眼，单人任务攻击发声时可联动口型。可在 Forge 的「人物表情」切换开关，Windows 可用 End 手动切换强度。
-- **材质**　可选装 [Anime Toon 8.11](https://github.com/Daozaa/MHGU-Anime-Toon/releases/tag/v8.11) 和 [人物渲染修复 1.12](https://github.com/Daozaa/MHGU-Character-Render-Fix/releases/tag/v1.12)。两套外观即使都替换 001，也会从各自目录读取 ATN 法线与 ATM 遮罩。
+- **材质**　可选装 [Anime Toon](https://github.com/Daozaa/MHGU-Anime-Toon/releases/latest) 和 [人物渲染修复 1.12](https://github.com/Daozaa/MHGU-Character-Render-Fix/releases/tag/v1.12)。两套外观即使都替换 001，也会从各自目录读取 ATN 法线与 ATM 遮罩。
 
 ## 兼容范围
 
@@ -42,7 +42,7 @@ mods/MHGU_Wardrobe_Forge/romfs/nativeNX/
 
 ## 实现与构建
 
-衣橱自行扫描文件夹、解析 ARC 和 MRL、建立资源名与外观目录的对应表。加载时按需读取原始数据，在内存中区分同名资源，调用游戏自身的装备刷新流程。没有修改或打包 Skin Loader。游戏接口研究参考 [MHGU SDK](https://github.com/super-wzk/mhgu-mods)。菜单通过 Purple-lib 的公开 API 注册。
+衣橱自行扫描文件夹、解析 ARC 和 MRL、建立资源名与外观目录的对应表。加载时按需读取原始数据，在内存中区分同名资源，调用游戏自身的装备刷新流程。游戏接口研究参考 [MHGU SDK](https://github.com/super-wzk/mhgu-mods)。菜单通过 Purple-lib 的公开 API 注册。
 
 使用 Python 3.10+ 和 Zig 0.15.2。只编译衣橱核心时运行第一条命令。制作完整 ZIP 时下载 [purple-lib-r40.zip](https://github.com/PurplefinNeptuna/mhgu-purple-lib/releases/tag/r40) 并运行第二条命令。打包脚本核对上游 ZIP 的 SHA-256，仅读取官方的原版菜单库。
 
