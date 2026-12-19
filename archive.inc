@@ -1,0 +1,279 @@
+#include "material.inc"
+#define TEX 0x241f5debu
+#define MRL 0x2749c8a8u
+#define MOD 0x58a15856u
+#define CTC 0x535d969fu
+#define CCL 0x0026e7ffu
+#define XFS 0x66c89ed2u
+typedef struct {
+    char name[64];
+    U type, packed, flags, offset;
+} Entry;
+typedef struct {
+    U at, n, file;
+    Byte *mem;
+} Span;
+typedef struct {
+    char file[360];
+    U span_count, size, hash[2], types;
+    Span *spans;
+} Archive;
+static Archive arcs[LIMIT + 1];
+static U nfiles;
+static Byte storage[12 * 1024 * 1024] __attribute__((aligned(8)));
+static U cursor;
+static void *space(U n) {
+    if (n > sizeof(storage) - cursor)
+        return 0;
+    Byte *p = storage + cursor;
+    cursor += (n + 7) & ~7u;
+    return p;
+}
+static U (*open_game)(U *, const char *, int);
+static U (*size_game)(uint64_t *, U);
+static U (*read_game)(U *, U, uint64_t, void *, U);
+static void (*close_game)(U);
+static U (*kind_game)(U *, const char *);
+static bool read_at(U f, U offset, void *buf, U n) {
+    U got = 0;
+    U err = read_game(&got, f, offset, buf, n);
+    if (err || got != n)
+        LOG("read err=%x got=%x n=%x", err, got, n);
+    return !err && got == n;
+}
+static void section(Archive *a, U file, Byte *mem, U size) {
+    Span *s = &a->spans[a->span_count++];
+    s->at = a->size;
+    s->n = size;
+    s->mem = mem;
+    s->file = file;
+    a->size += size;
+}
+static bool local_texture(const char *p) {
+    return (prefix(p, "player\\mod\\") && !prefix(p + 11, "common\\")) || prefix(p, "weapon\\w");
+}
+static bool tag(char *p, U id, bool marker) {
+    U n = length(p);
+    if (marker)
+        n -= 4;
+    if (n + 6 + (marker ? 4 : 0) >= 64)
+        return false;
+    p[n] = 0;
+    append(p, 64, "_HW000");
+    digits(p + n + 3, id);
+    if (marker)
+        append(p, 64, "_ATN");
+    return true;
+}
+static bool material(U f, Archive *a, Entry *e, U id) {
+    static Byte tmp[65536], raw[65536];
+    U len = e->flags & 0x1fffffff;
+    if (len < 28 || len >= 65536 || e->packed >= 65536 || !read_at(f, e->offset, tmp, e->packed))
+        return false;
+    if (!unpack(tmp, e->packed, raw, len))
+        return false;
+    U num = AT(raw + 12), start = AT(raw + 20);
+    if (AT(raw) != 0x004c524d || start != 28 || num > (len - 28) / 76)
+        return false;
+    for (U j = 0; j < num; j++) {
+        char *name = (char *)raw + start + j * 76 + 12;
+        U l = 0;
+        while (l < 64 && name[l])
+            l++;
+        if (l == 64)
+            return false;
+        if (local_texture(name) && !tag(name, id, ends(name, "_ATN")))
+            return false;
+    }
+    Byte *data = space(len + 11);
+    if (!data)
+        return false;
+    store_zlib(data, raw, len);
+    e->packed = len + 11;
+    section(a, 0, data, len + 11);
+    return true;
+}
+static bool plan(U f, Archive *a, U id, U slot) {
+    Byte h[12];
+    uint64_t sz;
+    if (size_game(&sz, f) || sz > 256u * 1024 * 1024 || !read_at(f, 0, h, 12) || AT(h) != 0x435241)
+        return false;
+    U n = AT(h + 4) >> 16;
+    if (!n || n > 512)
+        return false;
+    U first = n * 80 + 12;
+    Byte *b = space(first);
+    a->spans = space((n + 1) * sizeof(Span));
+    if (!b || !a->spans || !read_at(f, 0, b, first))
+        return false;
+    section(a, 0, b, first);
+    Entry *e = (void *)(b + 12);
+    U models = 0;
+    for (U i = 0; i < n; i++) {
+        U l = 0;
+        while (l < 64 && e[i].name[l])
+            l++;
+        if (!l || l == 64 || e[i].offset > sz || e[i].packed > sz - e[i].offset)
+            return false;
+        if (e[i].type == MOD) {
+            if (models >= 2 || !tag(e[i].name, id, false))
+                return false;
+            const char *leaf = e[i].name;
+            for (const char *p = leaf; *p; p++)
+                if (*p == '\\')
+                    leaf = p + 1;
+            U side = prefix(leaf, "saya") || prefix(leaf, "sld") || prefix(leaf, "sou_r") ||
+                     prefix(leaf, "ya");
+            if (a->hash[side])
+                side ^= 1;
+            a->hash[side] = crc(e[i].name);
+            models++;
+        } else if (e[i].type == TEX && local_texture(e[i].name) && !tag(e[i].name, id, false))
+            return false;
+    }
+    if (!models || !a->hash[0])
+        return false;
+    for (U i = 0; i < n; i++) {
+        Entry *r = e + i;
+        U start = a->size;
+        if (r->type == MRL || r->type == CTC || r->type == CCL || r->type == XFS) {
+            if (!tag(r->name, id, false))
+                return false;
+            a->types |= r->type == CTC ? 1 : r->type == CCL ? 2 : r->type == XFS ? 4 : 8;
+        }
+        if (r->type == MRL) {
+            if (!material(f, a, r, id))
+                return false;
+        } else
+            section(a, r->offset, 0, r->packed);
+        r->offset = start;
+    }
+    return (a->types & 8) != 0;
+}
+static U add_file(const char *path, U id, U slot) {
+    U f;
+    if (nfiles >= LIMIT || open_game(&f, path, 1))
+        return 0;
+    Archive *a = &arcs[nfiles + 1];
+    U saved = cursor;
+    a->size = a->types = a->span_count = a->hash[0] = a->hash[1] = 0;
+    bool ok = plan(f, a, id, slot);
+    close_game(f);
+    if (!ok) {
+        cursor = saved;
+        LOG("unsupported ARC %u part %u", id, slot);
+        return 0;
+    }
+    cp(a->file, path, length(path) + 1);
+    return ++nfiles;
+}
+// A private virtual ARC streams all original payloads verbatim except its directory and MRL.
+static struct {
+    U h;
+    Archive *a;
+} streams[80];
+static Archive *file_by_path(const char *s) {
+    if (!prefix(s, "app:/nativeNX/arc/hw/"))
+        return 0;
+    s += sizeof("app:/nativeNX/arc/hw/") - 1;
+    U n = 0;
+    for (U i = 0; i < 3; i++) {
+        U d = s[i] - '0';
+        if (d > 9)
+            return 0;
+        n = n * 10 + d;
+    }
+    return n && n <= nfiles && equal(s + 3, ".arc") ? &arcs[n] : 0;
+}
+static U live_count;
+static Archive *file_for(U h) {
+    if (!__atomic_load_n(&live_count, __ATOMIC_ACQUIRE))
+        return 0;
+    for (U i = 0; i < 80; i++)
+        if (h && __atomic_load_n(&streams[i].h, __ATOMIC_ACQUIRE) == h)
+            return streams[i].a;
+    return 0;
+}
+static U virtual_open(U *out, const char *s, int mode) {
+    Archive *a = file_by_path(s);
+    if (!a)
+        return open_game(out, s, mode);
+    if (mode != 1)
+        return 0x202;
+    U result = open_game(out, a->file, mode);
+    if (result)
+        return result;
+    for (U i = 0; i < 80; i++) {
+        U v = 0;
+        if (__atomic_compare_exchange_n(&streams[i].h, &v, ~0u, false, __ATOMIC_ACQUIRE,
+                                        __ATOMIC_RELAXED)) {
+            streams[i].a = a;
+            __atomic_store_n(&streams[i].h, *out, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&live_count, 1, __ATOMIC_RELEASE);
+            return 0;
+        }
+    }
+    close_game(*out);
+    return 0x202;
+}
+static U virtual_kind(U *out, const char *s) {
+    Archive *a = file_by_path(s);
+    return kind_game(out, a ? a->file : s);
+}
+static void virtual_close(U h) {
+    if (__atomic_load_n(&live_count, __ATOMIC_ACQUIRE))
+        for (U i = 0; i < 80; i++)
+            if (h && __atomic_load_n(&streams[i].h, __ATOMIC_ACQUIRE) == h) {
+                __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
+                __atomic_sub_fetch(&live_count, 1, __ATOMIC_RELEASE);
+                break;
+            }
+    close_game(h);
+}
+static U virtual_size(uint64_t *out, U h) {
+    Archive *a = file_for(h);
+    if (!a)
+        return size_game(out, h);
+    *out = a->size;
+    return 0;
+}
+static U virtual_read(U *got, U h, uint64_t off, void *buf, U n) {
+    Archive *a = file_for(h);
+    if (!a)
+        return read_game(got, h, off, buf, n);
+    *got = 0;
+    if (off >= a->size)
+        return 0;
+    U pos = (U)off;
+    Byte *out = buf;
+    for (U i = 0; i < a->span_count && n; i++) {
+        Span *s = a->spans + i;
+        U q = pos - s->at;
+        if (q >= s->n)
+            continue;
+        U z = s->n - q;
+        if (z > n)
+            z = n;
+        if (s->mem)
+            cp(out, s->mem + q, z);
+        else if (!read_at(h, s->file + q, out, z))
+            return 0x202;
+        pos += z;
+        out += z;
+        n -= z;
+        *got += z;
+    }
+    return 0;
+}
+#define FS_BIND(name, slot, handler)                                                                    \
+    if (install)                                                                                        \
+        AT(base + slot) = (U)handler;                                                                   \
+    else                                                                                                \
+        name = (void *)AT(base + slot)
+static void bind_files(bool install) {
+    FS_BIND(open_game, 0x1838280, virtual_open);
+    FS_BIND(read_game, 0x183825c, virtual_read);
+    FS_BIND(size_game, 0x1838258, virtual_size);
+    FS_BIND(close_game, 0x1838268, virtual_close);
+    FS_BIND(kind_game, 0x1838278, virtual_kind);
+}
