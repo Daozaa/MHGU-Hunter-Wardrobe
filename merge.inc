@@ -73,7 +73,7 @@ static bool side_plan(const char *file, const char *original, Archive *a) {
     close_game(stock);
     close_game(f);
     if (!e) {
-        cursor = mark;
+        rewind_catalog(mark);
         return false;
     }
     cp(a->file, file, length(file) + 1);

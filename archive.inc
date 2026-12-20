@@ -15,18 +15,51 @@ typedef struct {
 } Span;
 typedef struct {
     char file[384], stock[384];
-    U span_count, size, hash[2], types;
+    U span_count, size, hash[2], types, look;
     Span *spans;
 } Archive;
 static Archive arcs[LIMIT + 1];
 static U nfiles;
-static Byte storage[12 * 1024 * 1024] __attribute__((aligned(8)));
+// Scan allocations are permanent after startup. Logical offsets exclude tail
+// padding between blocks so the existing 12 MiB budget is unchanged.
+#define CATALOG_LIMIT (12u * 1024 * 1024)
+static Byte initial[768 * 1024] __attribute__((aligned(8)));
+typedef struct Block {
+    struct Block *prev;
+    U start, size;
+    Byte *bytes;
+} Block;
+static Block first_block = {0, 0, sizeof(initial), initial};
+static Block *block = &first_block;
 static U cursor;
+static void rewind_catalog(U mark) {
+    while (block->prev && mark <= block->start) {
+        Block *old = block;
+        block = old->prev;
+        free(old);
+    }
+    cursor = mark;
+}
 static void *space(U n) {
-    if (n > sizeof(storage) - cursor)
+    if (n > CATALOG_LIMIT - cursor)
         return 0;
-    Byte *p = storage + cursor;
-    cursor += (n + 7) & ~7u;
+    n = (n + 7) & ~7u;
+    if (n > block->size - (cursor - block->start)) {
+        U cap = 256 * 1024;
+        if (cap > CATALOG_LIMIT - cursor)
+            cap = CATALOG_LIMIT - cursor;
+        if (cap < n)
+            cap = n;
+        Block *next = malloc(sizeof(Block) + cap);
+        if (!next) {
+            LOG("catalog allocation failed bytes=%u", cap);
+            return 0;
+        }
+        *next = (Block){block, cursor, cap, (Byte *)(next + 1)};
+        block = next;
+    }
+    Byte *p = block->bytes + (cursor - block->start);
+    cursor += n;
     return p;
 }
 static U (*open_game)(U *, const char *, int);
@@ -180,11 +213,12 @@ static U add_file(const char *path, U id, U slot) {
     }
     close_game(f);
     if (!ok) {
-        cursor = saved;
+        rewind_catalog(saved);
         LOG("unsupported ARC %u part %u", id, slot);
         return 0;
     }
     cp(a->file, path, length(path) + 1);
+    a->look = id;
     return ++nfiles;
 }
 // A private virtual ARC streams all original payloads verbatim except its directory and MRL.

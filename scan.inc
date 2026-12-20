@@ -4,6 +4,60 @@ typedef struct {
     uint64_t size;
 } DirItem;
 static const char *parts[] = {"body.arc", "arm.arc", "wst.arc", "leg.arc", "helm.arc"};
+// Keep native IDs and paths. A copied HWC2 can have used the other directory
+// encoding. Only accept complete, lossless conversions as a fallback on read.
+static U other_id[CAP + 1];
+static U alternate_id(const char *dir, const char *rel) {
+    static uint16_t reverse[65536];
+    static bool built;
+    const Byte *s = (const Byte *)dir;
+    bool unicode = utf8(s), changed = false;
+    char tmp[512];
+    U n = 0;
+    while (*s) {
+        U a = *s++;
+        if (a < 128) {
+            tmp[n++] = a;
+            continue;
+        }
+        changed = true;
+        if (unicode) {
+            if (a >= 240)
+                return 0;
+            U v = a < 224 ? a & 31 : a & 15;
+            if (a >= 224)
+                v = (v << 6) | (*s++ & 63);
+            v = (v << 6) | (*s++ & 63);
+            if (a >= 224 && v < 2048)
+                return 0;
+            if (!built) {
+                for (U j = 0; j < 126 * 191; j++)
+                    if (codepage[j] && !reverse[codepage[j]])
+                        reverse[codepage[j]] = ((129 + j / 191) << 8) | (64 + j % 191);
+                built = true;
+            }
+            if (!reverse[v])
+                return 0;
+            tmp[n++] = reverse[v] >> 8;
+            tmp[n++] = reverse[v] & 255;
+        } else {
+            U b = *s++;
+            if (a < 129 || a > 254 || b < 64 || b > 254)
+                return 0;
+            U v = codepage[(a - 129) * 191 + b - 64];
+            if (!v)
+                return 0;
+            if (v >= 2048) {
+                tmp[n++] = 224 | (v >> 12);
+                tmp[n++] = 128 | ((v >> 6) & 63);
+            } else
+                tmp[n++] = 192 | (v >> 6);
+            tmp[n++] = 128 | (v & 63);
+        }
+    }
+    tmp[n] = 0;
+    return changed ? crc(tmp) ^ crc(rel) : 0;
+}
 static void add_look(const char *dir, const char *rel, U wp) {
     if (count >= CAP || length(dir) > 255)
         return;
@@ -20,6 +74,7 @@ static void add_look(const char *dir, const char *rel, U wp) {
         if (length(n) == 7 && (U)(n[0] - '0') < 10 && (U)(n[1] - '0') < 10 && (U)(n[2] - '0') < 10)
             l->model = 100 * (n[0] - '0') + 10 * (n[1] - '0') + n[2] - '0';
     }
+    other_id[ix] = alternate_id(dir, rel);
     l->id = crc(dir) ^ crc(rel);
     if (!l->id)
         l->id = ix;
@@ -69,11 +124,15 @@ static void add_look(const char *dir, const char *rel, U wp) {
         igImFileClose(f);
     }
     display(l->name, raw);
+    // Both source variants are selectable regardless of the hunter's sex.
+    // Keep the path-based ID unchanged for existing choices and expressions.
+    if (!wp)
+        append(l->name, sizeof(l->name), prefix(rel, "arc/player/com/m/") ? " [男]" : " [女]");
     for (U i = 1; i < ix; i++)
         if (wp == looks[i].weapon && equal(l->name, looks[i].name)) {
             char num[5] = " 000";
             digits(num + 1, ix);
-            append(l->name, 64, num);
+            append(l->name, sizeof(l->name), num);
             break;
         }
     count++;

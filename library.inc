@@ -68,18 +68,8 @@ static bool source_file(U ix, char *out, const char *file) {
 // A section is 68 bytes, followed by sorted 12-byte coordinate changes.
 
 static unsigned used;
-static void import_expression(unsigned ix) {
-    char path[512];
-    if (!source_file(ix, path, "/plugins/hunter_expression.nro") || nmodels >= 200)
-        return;
-    unsigned f = igImFileOpen(path, "rb");
-    if (!f)
-        return;
-    uint64_t size = igImFileGetSize(f);
-    uint32_t *temp = (uint32_t *)pool;
-    bool ok = size >= 128 && size <= 4u * 1024 * 1024 && igImFileRead(temp, size, 1, f) == 1;
-    igImFileClose(f);
-    if (!ok || temp[4] != 0x304f524e || temp[10] >= size || temp[11] > size - temp[10] || (temp[10] & 3))
+static void parse_expression(unsigned ix, const uint32_t *temp, unsigned size) {
+    if (temp[4] != 0x304f524e || temp[10] >= size || temp[11] > size - temp[10] || (temp[10] & 3))
         return;
     const uint8_t *data = (void *)temp;
     unsigned start = temp[10], end = start + temp[11], sig = 0;
@@ -114,9 +104,13 @@ static void import_expression(unsigned ix) {
         }
     }
     unsigned len = ns * 68 + best * 12;
-    if (best < 3 || len > sizeof(blob) - used)
+    if (best < 3 || len > BLOB_BYTES - used)
         return;
-    uint8_t *p = (uint8_t *)blob + used;
+    uint8_t *p = malloc(len);
+    if (!p) {
+        LOG("expression allocation failed bytes=%u", len);
+        return;
+    }
     for (unsigned i = 0; i < len; i++)
         p[i] = data[sig + i];
     used += len;
@@ -124,9 +118,43 @@ static void import_expression(unsigned ix) {
     LOG("expression index=%u sections=%u changes=%u", ix, ns, best);
 }
 
+static void import_expression(unsigned ix) {
+    char path[512];
+    if (!source_file(ix, path, "/plugins/hunter_expression.nro") || nmodels >= 200)
+        return;
+    unsigned f = igImFileOpen(path, "rb");
+    if (!f)
+        return;
+    uint64_t size = igImFileGetSize(f);
+    if (size >= 128 && size <= 4u * 1024 * 1024) {
+        uint32_t *temp = malloc((U)size);
+        if (temp) {
+            // Keep file reads inside a fixed plugin buffer, including on hosts
+            // that restrict ImGui I/O destinations. This runs only at startup.
+            static uint32_t stage[16384];
+            U copied = 0;
+            while (copied < size) {
+                U bytes = (U)size - copied;
+                if (bytes > sizeof(stage))
+                    bytes = sizeof(stage);
+                if (igImFileRead(stage, bytes, 1, f) != 1)
+                    break;
+                cp((Byte *)temp + copied, stage, bytes);
+                copied += bytes;
+            }
+            if (copied == size)
+                parse_expression(ix, temp, (U)size);
+            free(temp);
+        } else
+            LOG("expression scratch unavailable bytes=%u", (U)size);
+    }
+    igImFileClose(f);
+}
+
 static void load_models(void) {
     for (U i = 1; i <= count; i++)
-        if (!looks[i].weapon)
+        // Female and male variants in one folder share the same expression file.
+        if (!looks[i].weapon && owner[i] == i)
             import_expression(i);
-    LOG("expression models=%u", nmodels);
+    LOG("expression models=%u bytes=%u", nmodels, used);
 }

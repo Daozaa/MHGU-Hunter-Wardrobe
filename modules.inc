@@ -358,8 +358,10 @@ static void module_frame(float dt) {
     for (U j = 0; j < 5; j++)
         if (looks[outfit].part[j] && bindings[0].file[j] == looks[outfit].part[j])
             bound = true;
-    U suit = bound ? owner[outfit] : 0;
-    __atomic_store_n(&suit_layer, suit, __ATOMIC_RELEASE);
+    // The asset layer stays active even when callbacks from the outfit are off.
+    U assets_id = bound ? owner[outfit] : 0;
+    __atomic_store_n(&suit_layer, assets_id, __ATOMIC_RELEASE);
+    U suit = run_outfit_plugins && with_plugin[outfit] ? assets_id : 0;
     if (!actor)
         __atomic_store_n(&layer, 0, __ATOMIC_RELEASE);
     if (current_look != look || actor != current_actor || current_suit != suit) {

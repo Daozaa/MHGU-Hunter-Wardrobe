@@ -17,7 +17,7 @@ static Archive *side_archive(const char *path) {
             return assets[j].merged;
     return 0;
 }
-static U owner[CAP + 1], buckets[512], layer, suit_layer;
+static U buckets[512], layer, suit_layer;
 static bool indexed[CAP + 1];
 static U key_asset(U id, const char *s) { return (crc(s) ^ id) & 511; }
 static const char *from_pack(U id, const char *s) {
@@ -116,8 +116,7 @@ static void index_files(void) {
     for (U i = 1; i <= count; i++)
         if (owner[i] && with_plugin[owner[i]]) {
             with_plugin[i] = true;
-            if (length(looks[i].name) < 58)
-                append(looks[i].name, 64, " [NRO]");
+            append(looks[i].name, sizeof(looks[i].name), " [NRO]");
         }
     LOG("outfit companions %u", assets_used);
 }

@@ -59,7 +59,7 @@ static U member(U actor) {
     return seat(local, index);
 }
 static U pick(U actor, U slot) {
-    U m = member(actor);
+    U m = save_preview(actor) ? 0 : member(actor);
     if (m > 3)
         return 0;
     if (slot < 5)
@@ -90,11 +90,13 @@ static Binding *binding(U actor) {
     return b;
 }
 static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
+    if (!active)
+        return ticket(actor, ticket_no, kind, slot, number);
     U q = 0;
     if ((kind == 42 || kind == 44) && slot < 5 && member(actor) == 0)
         select_outfit(choices[0]);
     if ((kind == 42 || kind == 44) && slot < 5)
-        q = save_preview(actor) ? looks[choices[0]].part[slot] : pick(actor, slot);
+        q = pick(actor, slot);
     if (kind == 34) {
         q = pick(actor, 7);
         if (member(actor) == 0) {
@@ -129,6 +131,7 @@ static U route_path(U mgr, U out, U kind, U slot, U number) {
     ((U (*)(U, const char *, ...))GU(0x7c8ce0))(out, "%s", name);
     return 1;
 }
+#include "mount.inc"
 static U active_file, active_slot, sequence, prepared_model;
 static U part_resources(U actor, U slot, U part) {
     U prev = active_file, old = active_slot, order = sequence;
@@ -141,6 +144,8 @@ static U part_resources(U actor, U slot, U part) {
     if (slot == 8 && weapon_kind(actor) == 13)
         active_file = 0;
     U r = prepare(actor, slot, part);
+    if (slot == 7 || slot == 8)
+        apply_mount(actor, slot, part, active_file, prepared_model);
     // Renderer callbacks may check the original model path. Wait until
     // material resolution is complete. Leave cache keys and MRLs private.
     if (prepared_model && slot >= 7 && slot <= 8) {
@@ -195,18 +200,24 @@ static U read_resource(U manager, U key) {
     return res;
 }
 static U update_actor(U a) {
-    static U last[4], seen[4], w[4], armor[4];
-    U m = member(a);
-    if (m < 4) {
-        U kind = weapon_kind(a), weap = m == 0 && kind < 15 ? weapons[kind] : 0;
+    // The save model borrows local choices, never the live player's refresh
+    // state. Type 2 is shared with other menus, so keep save_preview scoped.
+    static U last[5], seen[5], w[5], armor[5], mount[5];
+    bool preview = save_preview(a);
+    U m = preview ? 4 : member(a);
+    if (preview || m < 4) {
+        U player = preview ? 0 : m;
+        U kind = weapon_kind(a), weap = player == 0 && kind < 15 ? weapons[kind] : 0;
+        U mode = weap ? mount_mode[kind] : 0;
         if (last[m] != a) {
             last[m] = a;
+            mount[m] = mode;
             w[m] = weap;
-            armor[m] = choices[m];
+            armor[m] = choices[player];
             seen[m] = revision;
         }
         if (seen[m] != revision) {
-            U dirty = (armor[m] != choices[m] ? 62 : 0) | (w[m] != weap ? 1 : 0);
+            U dirty = (armor[m] != choices[player] ? 62 : 0) | (w[m] != weap || mount[m] != mode ? 1 : 0);
             // Refresh the arm attachment through GU after a full outfit swap.
             if (kind == 13 && (dirty & 62))
                 dirty |= 1;
@@ -221,8 +232,9 @@ static U update_actor(U a) {
             if (idle) {
                 AT(a + 0x2480) |= dirty;
                 LOG("refresh %x member=%u bits=%x", a, m, dirty);
+                mount[m] = mode;
                 w[m] = weap;
-                armor[m] = choices[m];
+                armor[m] = choices[player];
                 seen[m] = revision;
             }
         }
@@ -231,6 +243,23 @@ static U update_actor(U a) {
 }
 #define LINK(off, handler, original)                                                                    \
     forge_hook_create((void *)GU(off), (void *)handler, (void *)&original)
+// GU 1.4.0. Only skip rendering. Preserve draw groups, transforms, animation,
+// and any visibility choices made by the engine or an attached plugin.
+static void (*draw_part)(U, U);
+static void visible_part(U part, U context) {
+    if (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) && AT(part) == GU(0x1752088)) {
+        U a = AT(part + 0x30);
+        if (member(a) == 0 && !BYTE(a + 0x114c) &&
+            (AT(a + 0x23a0) == part || (AT(a + 0x23a4) == part && weapon_kind(a) != 13)))
+            return;
+    }
+    draw_part(part, context);
+}
+static void install_visibility(void) {
+    if (AT(GU(0x303c0c)) == 0xea08d864 && AT(GU(0x539da4)) == 0xe92d4830)
+        LINK(0x539da4, visible_part, draw_part);
+    LOG("weapon visibility ready=%u hide=%u", !!draw_part, hide_sheathed);
+}
 static bool install_routes(void) {
     LINK(0x3da8fc, title_tick, title_update);
     LINK(0x3e21b8, card_tick, card_update);

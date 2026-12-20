@@ -7,6 +7,8 @@ typedef PurpleLibOptions Opt;
 typedef PurpleLibApi Api;
 typedef PurpleLibOptionRow Row;
 static const Api *api;
+extern void *malloc(U);
+extern void free(void *);
 extern void forge_log_trace(const char *, ...);
 extern bool forge_input_isPressed(U), forge_input_isDown(U);
 #define LOG(s, ...) forge_log_trace("[Wardrobe] " s, ##__VA_ARGS__)
@@ -66,11 +68,13 @@ static U crc(const char *s) {
 #define CAP 200
 #define LIMIT 999
 typedef struct {
-    char dir[256], name[64];
+    char dir[256], name[80];
     U id, weapon, part[5], model;
 } Look;
 static Look looks[CAP + 1];
-static U count, choices[4], weapons[15], keys = 1, run_plugins = 1;
+static U owner[CAP + 1];
+static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_plugins = 1;
+static U hide_sheathed;
 static bool with_plugin[CAP + 1];
 #include "expression.inc"
 static const char *companion(const char *s);
@@ -79,42 +83,60 @@ static void select_outfit(U id);
 #include "archive.inc"
 #include "scan.inc"
 #include "catalog.inc"
+static bool active, menu_registered, config_error;
+static const char *failure = "等待 Forge 初始化";
+static const char *menu_status = "未收到 Purple-lib 注册回调，可直接在此设置。";
 #include "hunter.inc"
 #include "menu.inc"
 #include "overlay.inc"
 #include "modules.inc"
 void forge_onLoad(ForgeInfo *p) {
     p->major = 1;
-    p->minor = 3;
-    p->patch = 0;
+    p->minor = 6;
+    p->patch = 3;
     cp(p->name, "Hunter Wardrobe", 16);
 }
-static bool active;
+#include "forge_menu.inc"
 void forge_onInit(void) {
     base = forge_mem_getMainTextAddr();
     if (!base || AT(base + 0x27b34c) != 0xe92d41f0 || AT(base + 0x288d10) != 0xe92d4ff0) {
-        LOG("unsupported game build");
+        failure = "游戏入口不匹配。请检查 GU 1.4.0 数据和其他装备插件。";
+        LOG("unsupported game build base=%x ticket=%x prepare=%x", base,
+            base ? AT(base + 0x27b34c) : 0, base ? AT(base + 0x288d10) : 0);
         return;
     }
     scan();
     load();
+
     if (count && !install_routes()) {
-        LOG("routing unavailable");
+        failure = "装备接口不可用。请停用冲突的换装插件后重启。";
+        LOG("routing unavailable path=%u lookup=%u prepare=%u ticket=%u step=%u",
+            !!path_builder, !!lookup, !!prepare, !!ticket, !!step);
         return;
     }
     if (count)
         bind_files(true);
+    install_visibility();
     active = true;
+    LOG("1.7 active, looks=%u", count);
 }
 void purplelib_on_register(const Api *a) {
-    if (active && a && a->version >= 5) {
-        api = a;
-        setup();
+    if (api)
+        return;
+    if (!a || a->version < 5 || !a->add_options || !a->options_shown || !a->hold_input) {
+        menu_status = "菜单库接口不兼容，请仅保留随包的 Purple-lib r40。";
+        LOG("unsupported menu API %u", a ? a->version : 0);
+        return;
     }
+    api = a;
+    setup();
 }
 void forge_onUpdate(float dt) {
     if (!active)
         return;
+    static U ticks;
+    if (ticks < 2 && ++ticks == 2 && !menu_registered)
+        LOG("native menu unavailable: %s Use Forge > Plugin UI > Hunter Wardrobe", menu_status);
     module_frame(dt);
     expression_update(dt);
     controls();

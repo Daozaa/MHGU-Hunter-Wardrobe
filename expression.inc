@@ -38,10 +38,8 @@ struct Model {
 };
 static struct Model models[200];
 static unsigned nmodels, frame;
-static uint32_t blob[1024 * 1024 + 2];
-// The startup parser finishes before any vertex hooks are installed.
+#define BLOB_BYTES (4u * 1024 * 1024 + 8)
 #define POOL_BYTES (40u * 1024 * 1024)
-static uint8_t pool[POOL_BYTES] __attribute__((aligned(16)));
 #include "library.inc"
 
 #define STEPS 4
@@ -241,10 +239,51 @@ static bool matches(const uint8_t *a, const uint8_t *b) {
 // Immutable while a draw can still reference it. Keep an eight-frame grace period.
 
 struct Cache {
-    unsigned key, offset, length, last;
+    unsigned key, length, last;
+    uint8_t *raw;
 };
 static struct Cache cache[128];
-static unsigned pose_cursor;
+static unsigned pose_bytes, pose_peak;
+static uint8_t *vertices_for(const struct Cache *slot) {
+    return (uint8_t *)(((uintptr_t)slot->raw + 15) & ~(uintptr_t)15);
+}
+// Called on misses only. Reuse same-size snapshots after their eight-frame
+// grace period. Retire other expired sizes when switching models.
+static struct Cache *pose_slot(unsigned size, unsigned now) {
+    struct Cache *reuse = 0, *empty = 0;
+    for (unsigned i = 0; i < 128; ++i) {
+        struct Cache *c = &cache[i];
+        if (c->raw) {
+            if (now - c->last < 8)
+                continue;
+            if (c->length == size) {
+                if (!reuse || now - c->last > now - reuse->last)
+                    reuse = c;
+                continue;
+            }
+            free(c->raw);
+            pose_bytes -= c->length;
+            *c = (struct Cache){0};
+        }
+        if (!empty)
+            empty = c;
+    }
+    if (reuse)
+        return reuse;
+    if (!empty || size > POOL_BYTES - pose_bytes)
+        return 0;
+    empty->raw = malloc(size + 15);
+    if (!empty->raw) {
+        LOG("pose allocation failed bytes=%u", size);
+        return 0;
+    }
+    pose_bytes += size;
+    if (pose_bytes > pose_peak) {
+        pose_peak = pose_bytes;
+        LOG("pose cache peak=%u", pose_peak);
+    }
+    return empty;
+}
 static uint64_t redirect(uint64_t address, uint64_t size) {
     if (!address || address > UINT32_MAX || size < 288 || size > 8388608 || address + size > UINT32_MAX)
         return address;
@@ -279,7 +318,7 @@ static uint64_t redirect(uint64_t address, uint64_t size) {
                 struct Cache *c = &cache[k];
                 if (c->key == key && c->length == size) {
                     c->last = now;
-                    return (uintptr_t)(pool + c->offset);
+                    return (uintptr_t)vertices_for(c);
                 }
             }
             unsigned hits = 0;
@@ -294,38 +333,10 @@ static uint64_t redirect(uint64_t address, uint64_t size) {
             }
             if (!hits)
                 return address;
-            unsigned at = pose_cursor;
-            struct Cache *slot = 0;
-            for (unsigned attempt = 0; attempt <= 128; attempt++) {
-                if (at + size > POOL_BYTES)
-                    at = 0;
-                bool blocked = false;
-                for (unsigned k = 0; k < 128; k++) {
-                    struct Cache *c = &cache[k];
-                    if (!c->key || now - c->last >= 8) {
-                        if (!slot)
-                            slot = c;
-                        continue;
-                    }
-                    if (at < c->offset + c->length && at + size > c->offset) {
-                        at = (c->offset + c->length + 15) & ~15;
-                        blocked = true;
-                        break;
-                    }
-                }
-                if (!blocked)
-                    break;
-                if (attempt == 128)
-                    return address;
-            }
+            struct Cache *slot = pose_slot((unsigned)size, now);
             if (!slot)
                 return address;
-            for (unsigned k = 0; k < 128; k++) {
-                struct Cache *c = &cache[k];
-                if (at < c->offset + c->length && at + size > c->offset)
-                    c->key = 0;
-            }
-            uint8_t *out = pool + at;
+            uint8_t *out = vertices_for(slot);
             unsigned i = 0;
             if (!(address & 3))
                 for (; i + 4 <= size; i += 4)
@@ -346,8 +357,7 @@ static uint64_t redirect(uint64_t address, uint64_t size) {
                 out[q] = v;
                 out[q + 1] = (uint16_t)v >> 8;
             }
-            *slot = (struct Cache){key, at, (unsigned)size, now};
-            pose_cursor = (at + (unsigned)size + 15) & ~15;
+            *slot = (struct Cache){key, (unsigned)size, now, slot->raw};
             return (uintptr_t)out;
         }
     }
@@ -436,7 +446,9 @@ static void expression_update(float elapsed) {
 #endif
 }
 static void module_gui(void);
+static void wardrobe_gui(void);
 void forge_onImGuiRender(void) {
+    wardrobe_gui();
     module_gui();
     if (!nmodels)
         return;
