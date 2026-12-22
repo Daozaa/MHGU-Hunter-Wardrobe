@@ -67,6 +67,7 @@ static U crc(const char *s) {
 #define ROOT "app:/nativeNX/skin/mods/"
 #define CAP 200
 #define LIMIT 999
+enum { PALICO = 16, CATEGORIES, WAIST = 2, CAT_SLOTS = 2 };
 typedef struct {
     char dir[256], name[80];
     U id, weapon, part[5], model;
@@ -74,7 +75,12 @@ typedef struct {
 static Look looks[CAP + 1];
 static U owner[CAP + 1];
 static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_plugins = 1;
-static U hide_sheathed;
+static U hide_sheathed, waist_keys = 1, preview_keys = 1;
+static U cats[CAT_SLOTS], valor_mode, valor_look, valor_waist;
+static bool waist_hidden[CAP + 1];
+enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST };
+enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
+static bool valor_preview, valor_active;
 static bool with_plugin[CAP + 1];
 #include "expression.inc"
 #include "storage.inc"
@@ -138,7 +144,7 @@ void forge_onInit(void) {
         bind_files(true);
     install_visibility();
     active = true;
-    LOG("1.8.0 active, looks=%u", count);
+    LOG("1.9.0 active, looks=%u", count);
 }
 void purplelib_on_register(const Api *a) {
     if (api)

@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "Daozaa/HunterWardrobe",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "name": "猎人衣橱",
   "authors": ["Daozaa"],
-  "description": "Mod 选项灰色时可用 Forge → Plugin UI → Hunter Wardrobe。LB + 十字键左右切换外观。男女猎人可互穿。设置支持收起隐藏武器、武器挂点、快捷键和插件开关。插件默认开启，请只使用可信 NRO。内含 Purple-lib r40。",
+  "description": "Mod 选项灰色时可用 Forge → Plugin UI → Hunter Wardrobe。LB + 十字键左右换装，下切换腰部，上预览勇气外观。支持随从猫和勇气自动换装。设置支持收起隐藏武器、武器挂点、快捷键和插件开关。插件默认开启，请只使用可信 NRO。内含 Purple-lib r40。",
   "requires": {},
   "conflicts": {
     "PurplefinNeptuna/skin-loader": "*",

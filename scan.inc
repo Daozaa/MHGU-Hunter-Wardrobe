@@ -66,7 +66,7 @@ static void add_look(const char *dir, const char *rel, U wp) {
     cp(l->dir, dir, length(dir) + 1);
     l->weapon = wp;
     l->model = ~0u;
-    if (wp) {
+    if (wp && wp != PALICO) {
         const char *n = rel;
         for (const char *p = rel; *p; p++)
             if (*p == '/')
@@ -83,15 +83,19 @@ static void add_look(const char *dir, const char *rel, U wp) {
         l->part[i] = 0;
     U any = 0;
     for (U t = 0; t < 5; t++) {
+        if (wp == PALICO && t != 0 && t != 4)
+            continue;
         file[0] = 0;
         append(file, sizeof(file), dir);
         append(file, sizeof(file), rel);
         if (!wp && !append(file, sizeof(file), parts[t]))
             continue;
+        if (wp == PALICO && !append(file, sizeof(file), t == 0 ? "b.arc" : "h.arc"))
+            continue;
         l->part[t] = add_file(file, ix, t);
         if (l->part[t])
             any++;
-        if (wp)
+        if (wp && wp != PALICO)
             break;
     }
     if (!any)
@@ -145,12 +149,12 @@ static bool scan_outfit(const char *dir) {
     char path[360];
     U len = length(dir);
     cp(path, dir, len + 1);
-    static const char *sub[] = {"arc/player/com/f/", "arc/player/com/m/", "arc/weapon/"};
+    static const char *sub[] = {"arc/player/com/f/", "arc/player/com/m/", "arc/weapon/", "arc/otomo/mod/"};
     U (*open_dir)(U *, char *, U) = (void *)GU(0x13f0478);
     U (*read_dir)(int64_t *, DirItem *, U, int64_t) = (void *)GU(0x13f0490);
     void (*close_dir)(U) = (void *)GU(0x13f03e8);
     static DirItem entry[2];
-    for (U g = 0; g < 3; g++) {
+    for (U g = 0; g < 4; g++) {
         U h;
         path[len] = 0;
         append(path, 360, sub[g]);
@@ -166,6 +170,11 @@ static bool scan_outfit(const char *dir) {
             path[pos] = 0;
             append(path, 360, n);
             append(path, 360, "/");
+            if (g == 3) {
+                if ((U)(n[0]-'0') < 10 && (U)(n[1]-'0') < 10 && (U)(n[2]-'0') < 10)
+                    add_look(dir, path + len, PALICO);
+                continue;
+            }
             if (g < 2) {
                 add_look(dir, path + len, 0);
                 continue;

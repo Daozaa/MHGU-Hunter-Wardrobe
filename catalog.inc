@@ -52,7 +52,7 @@ static void scan(void) {
     data.count=count;
     for (U i=1;i<=count;i++)cp(data.dirs[i-1],looks[i].dir,256);
     path_table.spans=&paths;
-    append(path_table.file,sizeof(path_table.file),"app:/nativeNX/wardrobe/paths.bin");
+    path_table.file = "app:/nativeNX/wardrobe/paths.bin";
     section(&path_table,0,(Byte*)&data,sizeof(data));
-    LOG("catalog looks=%u files=%u bytes=%u", count, nfiles, cursor);
+    LOG("catalog looks=%u files=%u bytes=%u paths=%u", count, nfiles, cursor, path_bytes);
 }

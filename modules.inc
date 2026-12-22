@@ -432,7 +432,7 @@ static void module_frame(float dt) {
         bound_weapon->file[7] != looks[look].part[0])
         look = 0;
     U id = owner[look];
-    U outfit = !preview && actor && member(actor) == 0 && bindings[0].actor == actor ? choices[0] : 0;
+    U outfit = !preview && actor && member(actor) == 0 && bindings[0].actor == actor ? player_look() : 0;
     // Do not run a pack before the corresponding local equipment request.
     bool bound = false;
     for (U j = 0; j < 5; j++)

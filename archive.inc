@@ -14,7 +14,7 @@ typedef struct {
     Byte *mem;
 } Span;
 typedef struct {
-    char file[384], stock[384];
+    const char *file, *stock;
     U span_count, size, hash[2], types, look;
     Span *spans;
 } Archive;
@@ -23,7 +23,7 @@ static U nfiles;
 // Scan allocations are permanent after startup. Logical offsets exclude tail
 // padding between blocks so the existing 12 MiB budget is unchanged.
 #define CATALOG_LIMIT (12u * 1024 * 1024)
-static Byte initial[768 * 1024] __attribute__((aligned(8)));
+static Byte initial[512 * 1024] __attribute__((aligned(8)));
 typedef struct Block {
     struct Block *prev;
     U start, size;
@@ -83,7 +83,8 @@ static void section(Archive *a, U file, Byte *mem, U size) {
     a->size += size;
 }
 static bool local_texture(const char *p) {
-    return (prefix(p, "player\\mod\\") && !prefix(p + 11, "common\\")) || prefix(p, "weapon\\w");
+    return (prefix(p, "player\\mod\\") && !prefix(p + 11, "common\\")) || prefix(p, "weapon\\w") ||
+           prefix(p, "otomo\\mod\\ot");
 }
 static bool tag(char *p, U id, bool marker) {
     U n = length(p);
@@ -125,6 +126,27 @@ static bool material(U f, Archive *a, Entry *e, U id) {
     e->packed = len + 11;
     section(a, 0, data, len + 11);
     return true;
+}
+// Keep only the paths in use, without charging them to the 12 MiB resource
+// index. Blocks and the strings they own live for the lifetime of the catalog.
+static U path_bytes;
+static const char *keep_path(const char *src) {
+    static char first[16384], *next = first;
+    static U left = sizeof(first);
+    U n = length(src) + 1;
+    if (n > sizeof(first)) return 0;
+    if (left < n) {
+        char *extra = malloc(sizeof(first));
+        if (!extra) return 0;
+        next = extra;
+        left = sizeof(first);
+    }
+    char *p = next;
+    cp(p, src, n);
+    next += n;
+    left -= n;
+    path_bytes += n;
+    return p;
 }
 #include "merge.inc"
 static bool plan(U f, Archive *a, U id, U stock) {
@@ -191,25 +213,26 @@ static U add_file(const char *path, U id, U slot) {
     U saved = cursor;
     a->size = a->types = a->span_count = a->hash[0] = a->hash[1] = 0;
     U stock = 0;
-    a->stock[0] = 0;
-    if (looks[id].weapon || armor_overlay(f)) {
-        char original[384] = "app:/nativeNX/";
+    a->stock = 0;
+    char original[384] = "app:/nativeNX/";
+    if ((looks[id].weapon && looks[id].weapon != PALICO) || armor_overlay(f)) {
         U root = length(looks[id].dir);
-        if (append(original, sizeof(original), path + root) && !open_game(&stock, original, 1))
-            cp(a->stock, original, length(original) + 1);
-        else
+        if (!append(original, sizeof(original), path + root) || open_game(&stock, original, 1))
             stock = 0;
     }
     bool ok = plan(f, a, id, stock);
-    if (stock)
-        close_game(stock);
+    if (stock) close_game(stock);
     if (ok) {
-        bool needs = false;
         for (U j = 0; j < a->span_count; j++)
-            if (a->spans[j].file & FROM_BASE)
-                needs = true;
-        if (!needs)
-            a->stock[0] = 0;
+            if (a->spans[j].file & FROM_BASE) {
+                a->stock = keep_path(original);
+                ok = a->stock != 0;
+                break;
+            }
+        if (ok) {
+            a->file = keep_path(path);
+            ok = a->file != 0;
+        }
     }
     close_game(f);
     if (!ok) {
@@ -217,7 +240,6 @@ static U add_file(const char *path, U id, U slot) {
         LOG("unsupported ARC %u part %u", id, slot);
         return 0;
     }
-    cp(a->file, path, length(path) + 1);
     a->look = id;
     return ++nfiles;
 }
@@ -276,7 +298,7 @@ static U virtual_open(U *out, const char *s, int mode) {
                                         __ATOMIC_RELAXED)) {
             streams[i].a = a;
             streams[i].stock = 0;
-            if (a->stock[0] && open_game(&streams[i].stock, a->stock, 1)) {
+            if (a->stock && open_game(&streams[i].stock, a->stock, 1)) {
                 __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
                 close_game(*out);
                 return 0x202;

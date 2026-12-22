@@ -40,6 +40,10 @@ static void select_files(U id) { __atomic_store_n(&layer, owner[id], __ATOMIC_RE
 // Keep the five equipment archives private to their tickets. Extra files in
 // the same folder may be requested independently by an outfit plugin.
 static bool armor_archive(const char *rel) {
+    if (prefix(rel, "arc/otomo/mod/")) {
+        const char *p = rel + sizeof("arc/otomo/mod/") - 1;
+        return length(p) == 9 && (equal(p + 3, "/b.arc") || equal(p + 3, "/h.arc"));
+    }
     if (!prefix(rel, "arc/player/com/f/") && !prefix(rel, "arc/player/com/m/"))
         return false;
     const char *p = rel + sizeof("arc/player/com/f/") - 1;
@@ -101,7 +105,7 @@ static void discover(U id, char *path, U root, U depth) {
         a->rel = root;
         if (!plugin && ends(rel, ".arc") && bank_count < 256) {
             char original[384] = NXROOT;
-            if (append(original, sizeof(original), rel) && side_plan(path, original, banks + bank_count))
+            if (append(original, sizeof(original), rel) && side_plan(a->file, original, banks + bank_count))
                 a->merged = &banks[bank_count++];
         }
         a->next = buckets[k];
@@ -118,7 +122,7 @@ static void index_files(void) {
                 owner[i] = owner[j];
                 break;
             }
-        if (owner[i] != i)
+        if (owner[i] != i || looks[i].weapon == PALICO)
             continue;
         char path[384];
         U n = length(looks[i].dir);
@@ -126,7 +130,7 @@ static void index_files(void) {
         discover(i, path, n, 0);
     }
     for (U i = 1; i <= count; i++)
-        if (owner[i] && with_plugin[owner[i]]) {
+        if (looks[i].weapon != PALICO && owner[i] && with_plugin[owner[i]]) {
             with_plugin[i] = true;
             append(looks[i].name, sizeof(looks[i].name), " [NRO]");
         }

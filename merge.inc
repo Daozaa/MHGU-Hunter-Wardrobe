@@ -77,8 +77,7 @@ static Entry *directory(U f, U stock, Archive *a, U *num) {
 }
 static bool side_plan(const char *file, const char *original, Archive *a) {
     U f, stock;
-    if (length(file) >= sizeof(a->file) || length(original) >= sizeof(a->stock) ||
-        open_game(&stock, original, 1))
+    if (open_game(&stock, original, 1))
         return false;
     if (open_game(&f, file, 1)) {
         close_game(stock);
@@ -93,12 +92,17 @@ static bool side_plan(const char *file, const char *original, Archive *a) {
         rewind_catalog(mark);
         return false;
     }
-    cp(a->file, file, length(file) + 1);
-    a->stock[0] = 0;
+    a->file = file; // Reuse the persistent asset index string.
+    a->stock = 0;
     for (U i = 0; i < n; i++) {
         U start = a->size;
-        if (e[i].offset & FROM_BASE)
-            cp(a->stock, original, length(original) + 1);
+        if (!a->stock && (e[i].offset & FROM_BASE)) {
+            a->stock = keep_path(original);
+            if (!a->stock) {
+                rewind_catalog(mark);
+                return false;
+            }
+        }
         section(a, e[i].offset, 0, e[i].packed);
         e[i].offset = start;
     }

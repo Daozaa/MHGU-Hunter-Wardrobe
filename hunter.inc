@@ -18,13 +18,30 @@ static U title_tick(U area) {
     in_title = old;
     return r;
 }
+static U card_directions(void);
 static U card_tick(U menu) {
     U phase = AT(menu + 0x3c);
     card_open = phase >= 10 && phase <= 17;
-    if (!card_open)
+    if (!card_open) {
         preview_actor = 0;
+        if (valor_preview) {
+            valor_preview = false;
+            revision++;
+        }
+    }
     card_frame = frame;
-    return card_update(menu);
+    // GU reads sFestaPad.menu.pressed before the library's hold takes effect.
+    // Filter the chord only for this cursor update, leaving the pad intact.
+    U pad = phase == 13 ? AT(GU(0x188c670)) : 0;
+    U mask = pad && (AT(pad + 0x6bf4) & 0x100) ? card_directions() : 0;
+    if (!mask) return card_update(menu);
+    U pressed = AT(pad + 0x6bfc), repeat = AT(pad + 0x6c34);
+    AT(pad + 0x6bfc) = pressed & ~mask;
+    AT(pad + 0x6c34) = repeat & ~mask;
+    U result = card_update(menu);
+    AT(pad + 0x6bfc) = pressed;
+    AT(pad + 0x6c34) = repeat;
+    return result;
 }
 static bool save_preview(U actor) {
     return actor && in_title && card_open && frame - card_frame <= 2 && AT(actor + 0x13c8) == 2 &&
@@ -61,12 +78,13 @@ static U member(U actor) {
         local = BYTE(me + 0x1051);
     return seat(local, index);
 }
+#include "appearance.inc"
 static U pick(U actor, U slot) {
     U m = save_preview(actor) ? 0 : member(actor);
     if (m > 3)
         return 0;
     if (slot < 5)
-        return looks[choices[m]].part[slot];
+        return looks[hunter_look(m)].part[slot];
     if (m == 0 && (slot == 7 || slot == 8)) {
         U k = weapon_kind(actor);
         if (k < 15)
@@ -96,10 +114,16 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     if (!active)
         return ticket(actor, ticket_no, kind, slot, number);
     U q = 0;
-    if ((kind == 42 || kind == 44) && slot < 5 && member(actor) == 0)
-        select_outfit(choices[0]);
-    if ((kind == 42 || kind == 44) && slot < 5)
+    if (kind == 47 && (slot == 7 || slot == 11))
+        q = cat_request(actor, slot, number);
+    if ((kind == 42 || kind == 44) && slot < 5) {
+        bool card = save_preview(actor);
+        if (card || member(actor) == 0) {
+            track_valor(actor, card);
+            if (!card) select_outfit(player_look());
+        }
         q = pick(actor, slot);
+    }
     if (kind == 34) {
         q = pick(actor, 7);
         if (member(actor) == 0) {
@@ -127,7 +151,7 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
 }
 static U route_path(U mgr, U out, U kind, U slot, U number) {
     U q = number - 0x48570000u;
-    if (!q || q > nfiles || (kind != 42 && kind != 44 && kind != 34))
+    if (!q || q > nfiles || (kind != 42 && kind != 44 && kind != 34 && kind != 47))
         return path_builder(mgr, out, kind, slot, number);
     char name[] = "arc\\hw\\000";
     digits(name + 7, q);
@@ -140,6 +164,11 @@ static U part_resources(U actor, U slot, U part) {
     U prev = active_file, old = active_slot, order = sequence;
     Binding *b = binding(actor);
     active_file = b && slot < 9 ? b->file[slot] : 0;
+    if (!b && (slot == 0 || slot == 4)) {
+        U i = cat_index(actor);
+        if (i < CAT_SLOTS && cat_bindings[i].actor == actor)
+            active_file = cat_bindings[i].file[slot / 4];
+    }
     active_slot = slot;
     sequence = 0;
     U outer_model = prepared_model;
@@ -214,17 +243,22 @@ static U update_actor(U a) {
     U m = preview ? 4 : member(a);
     if (preview || m < 4) {
         U player = preview ? 0 : m;
+        if (!player) {
+            track_valor(a, preview);
+            local_frame = frame;
+        }
+        U outfit = hunter_look(player);
         U kind = weapon_kind(a), weap = player == 0 && kind < 15 ? weapons[kind] : 0;
         U mode = weap ? mount_mode[kind] : 0;
         if (last[m] != a) {
             last[m] = a;
             mount[m] = mode;
             w[m] = weap;
-            armor[m] = choices[player];
+            armor[m] = outfit;
             seen[m] = revision;
         }
         if (seen[m] != revision) {
-            U dirty = (armor[m] != choices[player] ? 62 : 0) | (w[m] != weap || mount[m] != mode ? 1 : 0);
+            U dirty = (armor[m] != outfit ? 62 : 0) | (w[m] != weap || mount[m] != mode ? 1 : 0);
             // Refresh the arm attachment through GU after a full outfit swap.
             if (kind == 13 && (dirty & 62))
                 dirty |= 1;
@@ -241,11 +275,12 @@ static U update_actor(U a) {
                 LOG("refresh %x member=%u bits=%x", a, m, dirty);
                 mount[m] = mode;
                 w[m] = weap;
-                armor[m] = choices[player];
+                armor[m] = outfit;
                 seen[m] = revision;
             }
         }
-    }
+    } else if (BYTE(a + 0x13cc) & 8)
+        update_cat(a);
     return step(a);
 }
 #define LINK(off, handler, original)                                                                    \
@@ -254,6 +289,15 @@ static U update_actor(U a) {
 // and any visibility choices made by the engine or an attached plugin.
 static void (*draw_part)(U, U);
 static void visible_part(U part, U context) {
+    if (AT(part) == GU(0x1751ee0) && current_waist_hidden()) {
+        U actor = AT(part + 0x30);
+        bool card = actor && actor == preview_actor && card_open && frame - card_frame <= 2;
+        const Binding *bound = card ? &preview_binding : bindings;
+        if (actor && bound->actor == actor && (card || member(actor) == 0) &&
+            AT(actor + 0x2384 + 4 * WAIST) == part &&
+            bound->file[WAIST] == looks[player_look()].part[WAIST])
+            return;
+    }
     if (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) && AT(part) == GU(0x1752088)) {
         U a = AT(part + 0x30);
         if (member(a) == 0 && !BYTE(a + 0x114c) &&
