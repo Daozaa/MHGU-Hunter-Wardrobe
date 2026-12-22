@@ -77,6 +77,7 @@ static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_p
 static U hide_sheathed;
 static bool with_plugin[CAP + 1];
 #include "expression.inc"
+#include "storage.inc"
 static const char *companion(const char *s);
 static void select_files(U id);
 static void select_outfit(U id);
@@ -97,9 +98,28 @@ void forge_onLoad(ForgeInfo *p) {
     cp(p->name, "Hunter Wardrobe", 16);
 }
 #include "forge_menu.inc"
+// Forge hook_create can chain the SDK's existing part-prepare callback.
+// Verify the untouched GU 1.4.0 body independently of the entry stub.
+static bool equipment_build(void) {
+    if (!base || AT(GU(0x27b34c)) != 0xe92d41f0 || AT(GU(0x27b354)) != 0xe1a06000 ||
+        AT(GU(0x288d18)) != 0xe1a0a002 || AT(GU(0x288d1c)) != 0xe1a05000 ||
+        AT(GU(0x288d20)) != 0xe301037c || AT(GU(0x289328)) != 0xebfad8a9)
+        return false;
+    U head = AT(GU(0x288d10)), next = AT(GU(0x288d14));
+    if (head == 0xe92d4ff0)
+        return next == 0xe24dd004;
+    // A32 ldr pc, [pc, #-4] followed by an aligned callback in either
+    // Recomp Forge region. Do not follow arbitrary redirects or rewrite GU.
+    if (head != 0xe51ff004 || (next & 3) ||
+        !((next >= 0x03200000 && next < 0x03e00000) ||
+          (next >= 0xf0100000 && next < 0xf8100000)))
+        return false;
+    LOG("existing Forge prepare hook target=%x, chaining", next);
+    return true;
+}
 void forge_onInit(void) {
     base = forge_mem_getMainTextAddr();
-    if (!base || AT(base + 0x27b34c) != 0xe92d41f0 || AT(base + 0x288d10) != 0xe92d4ff0) {
+    if (!equipment_build()) {
         failure = "游戏入口不匹配。请检查 GU 1.4.0 数据和其他装备插件。";
         LOG("unsupported game build base=%x ticket=%x prepare=%x", base,
             base ? AT(base + 0x27b34c) : 0, base ? AT(base + 0x288d10) : 0);
@@ -118,7 +138,7 @@ void forge_onInit(void) {
         bind_files(true);
     install_visibility();
     active = true;
-    LOG("1.7 active, looks=%u", count);
+    LOG("1.8.0 active, looks=%u", count);
 }
 void purplelib_on_register(const Api *a) {
     if (api)
@@ -137,6 +157,12 @@ void forge_onUpdate(float dt) {
     static U ticks;
     if (ticks < 2 && ++ticks == 2 && !menu_registered)
         LOG("native menu unavailable: %s Use Forge > Plugin UI > Hunter Wardrobe", menu_status);
+    if (!choices_loaded && (frame < 3 || !(frame % 60))) {
+        config(false);
+        if (choices_loaded)revision++;
+    }
+    if (choices_loaded && config_error && !(frame % 180))
+        config(true);
     module_frame(dt);
     expression_update(dt);
     controls();

@@ -19,8 +19,25 @@ static U read_entries(U f, Entry *table, Byte *h) {
     return n;
 }
 #define FROM_BASE 0x80000000u
+static Entry mod_entries[512];
+// Preserve complete custom outfits as authored (especially CTC). Only fall
+// back to the corresponding game ARC for overlays without their own mesh.
+static bool armor_overlay(U f) {
+    Byte h[12];
+    U n = read_entries(f, mod_entries, h);
+    bool patch = false;
+    for (U i = 0; i < n; i++) {
+        U type = mod_entries[i].type;
+        if (type == MOD)
+            return false;
+        if (type == TEX || type == MRL || type == CTC || type == CCL || type == XFS)
+            patch = true;
+    }
+    return patch;
+}
 static Entry *directory(U f, U stock, Archive *a, U *num) {
-    static Entry mod[512], merged[512];
+    static Entry merged[512];
+    Entry *mod = mod_entries;
     Byte h[12], h0[12];
     U n = read_entries(f, mod, h);
     if (!n)

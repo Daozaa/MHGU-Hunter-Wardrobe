@@ -37,6 +37,19 @@ static const char *companion(const char *s) {
 }
 static void select_outfit(U id) { __atomic_store_n(&suit_layer, owner[id], __ATOMIC_RELEASE); }
 static void select_files(U id) { __atomic_store_n(&layer, owner[id], __ATOMIC_RELEASE); }
+// Keep the five equipment archives private to their tickets. Extra files in
+// the same folder may be requested independently by an outfit plugin.
+static bool armor_archive(const char *rel) {
+    if (!prefix(rel, "arc/player/com/f/") && !prefix(rel, "arc/player/com/m/"))
+        return false;
+    const char *p = rel + sizeof("arc/player/com/f/") - 1;
+    if (length(p) < 5 || p[3] != '/')
+        return false;
+    for (U j = 0; j < 5; j++)
+        if (equal(p + 4, parts[j]))
+            return true;
+    return false;
+}
 static void discover(U id, char *path, U root, U depth) {
     if (depth >= 12 || assets_used >= EXTRAS || total_scanned >= 40000)
         return;
@@ -59,7 +72,6 @@ static void discover(U id, char *path, U root, U depth) {
         const char *rel = path + root;
         if (!it->kind) {
             if (!append(path, 384, "/") || prefix(rel, "skin/") || prefix(rel, "wardrobe/") ||
-                prefix(rel, "arc/player/com/f/") || prefix(rel, "arc/player/com/m/") ||
                 prefix(rel, "anime_toon/"))
                 continue;
             discover(id, path, root, depth + 1);
@@ -67,7 +79,7 @@ static void discover(U id, char *path, U root, U depth) {
         }
         bool plugin = prefix(rel, "plugins/") && depth == 1 && ends(rel, ".nro");
 
-        if (!plugin && ends(rel, ".nro"))
+        if ((!plugin && ends(rel, ".nro")) || armor_archive(rel))
             continue;
         if (plugin && (equal(it->name, "hunter_expression.nro") || equal(it->name, "purple_lib.nro") ||
                        equal(it->name, "wardrobe.nro")))

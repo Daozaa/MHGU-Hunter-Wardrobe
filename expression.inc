@@ -413,6 +413,7 @@ static void install(void) {
     install_voice(main);
 #endif
 }
+static void config(bool write);
 static void expression_update(float elapsed) {
     (void)elapsed;
     __atomic_add_fetch(&frame, 1, __ATOMIC_RELAXED);
@@ -434,6 +435,7 @@ static void expression_update(float elapsed) {
         int selected = __atomic_load_n(&strength, __ATOMIC_RELAXED);
         selected = selected == 0 ? 2 : (selected < STEPS ? STEPS : 0);
         set_strength(selected);
+        config(true);
         forge_log_trace("[Expression] Strength %u / 4", (unsigned)selected);
     }
 #if AUTO_BLINK_DEFAULT
@@ -459,24 +461,29 @@ void forge_onImGuiRender(void) {
     else {
 #if AUTO_BLINK_DEFAULT
         bool enabled = auto_blink;
-        if (igCheckbox("自动眨眼", &enabled))
+        if (igCheckbox("自动眨眼", &enabled)) {
             set_auto_blink(enabled);
+            config(true);
+        }
         if (auto_blink) {
             igTextUnformatted("约每 5–8 秒眨一次 · End 切到手动", 0);
         } else
 #endif
         {
             int selected = __atomic_load_n(&strength, __ATOMIC_RELAXED);
-            if (igSliderInt("表情强度", &selected, 0, STEPS, "%d / 4", 0))
+            if (igSliderInt("表情强度", &selected, 0, STEPS, "%d / 4", 0)) {
                 set_strength(selected);
+                config(true);
+            }
             igTextUnformatted("End：普通 → 半强度 → 全强度 → 普通", 0);
         }
         if (!__atomic_load_n(&seen, __ATOMIC_RELAXED))
             igTextUnformatted("等待对应的人物外观载入", 0);
 #if HAS_VOICE_MOUTH
-        if (game_play_source)
-            igCheckbox("攻击发声时动嘴", &voice_enabled);
-        else
+        if (game_play_source) {
+            if (igCheckbox("攻击发声时动嘴", &voice_enabled))
+                config(true);
+        } else
             igTextUnformatted("当前版本无法读取猎人发声事件", 0);
 #endif
     }

@@ -44,13 +44,15 @@ static void scan(void) {
     char path[360] = ROOT;
     scan_folder(path, 0);
     index_files();
-    unsigned file = igImFileOpen("app:/nativeNX/wardrobe/paths.bin", "rb+");
-    if (file) {
-        U hdr[2] = {0x314d5748, count};
-        igImFileWrite(hdr, 8, 1, file);
-        for (U i = 1; i <= count; i++)
-            igImFileWrite(looks[i].dir, 256, 1, file);
-        igImFileClose(file);
-    }
+    // Serve the current catalog in memory through the native read-only
+    // stream. No stale paths after reordering outfits, no writes to RomFS.
+    static struct { U magic,count; char dirs[CAP][256]; } data;
+    static Span paths;
+    data.magic=0x314d5748;
+    data.count=count;
+    for (U i=1;i<=count;i++)cp(data.dirs[i-1],looks[i].dir,256);
+    path_table.spans=&paths;
+    append(path_table.file,sizeof(path_table.file),"app:/nativeNX/wardrobe/paths.bin");
+    section(&path_table,0,(Byte*)&data,sizeof(data));
     LOG("catalog looks=%u files=%u bytes=%u", count, nfiles, cursor);
 }

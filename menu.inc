@@ -26,24 +26,62 @@ static bool shown(void) {
            (api->options_shown(&main_menu) || api->options_shown(&party) || api->options_shown(&guns) ||
             api->options_shown(&settings) || api->options_shown(&mounts));
 }
+typedef struct { ConfigHeader header; U data[21]; U expression; } OutfitRecord;
+static const char *const choice_files[]={"savedata:/hunter_wardrobe_a.bin","savedata:/hunter_wardrobe_b.bin"};
+static OutfitRecord selected_record;
+static bool choices_loaded;
 static void config(bool write) {
     // Bits 1 and 2 are opt-outs so older choices keep both plugin groups on by default.
     U data[21] = {0x32435748, keys | (!run_plugins << 1) | (!run_outfit_plugins << 2) |
                                (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) << 3)};
-    U f = igImFileOpen("app:/nativeNX/wardrobe/choices.bin", write ? "rb+" : "rb");
-    if (!f) {
-        config_error = true;
-        LOG("choices.bin inaccessible");
+    OutfitRecord tmp;
+    bool valid = false;
+    if (write) {
+        if (!choices_loaded || !storage_mount()) {
+            config_error=true;
+            LOG("settings not mounted");
+            return;
+        }
+        for (U i=0; i<19; i++)
+            data[i+2]=looks[i<4?choices[i]:weapons[i-4]].id;
+        mount_config(data,true);
+        cp(selected_record.data,data,sizeof(data));
+        // Save manual strength only. The animated blink value changes each frame.
+        U manual = auto_blink ? 0 : __atomic_load_n(&strength,__ATOMIC_RELAXED);
+        selected_record.expression = (!auto_blink) | (!voice_enabled << 1) | (manual << 2);
+        config_error=!record_commit(choice_files,&selected_record.header,&tmp.header,
+                                    sizeof(tmp),0x33574348);
+        forge_fs_unmountSaveData();
+        LOG("choices saved=%u revision=%u", !config_error,selected_record.header.serial);
         return;
     }
-    if (write) {
-        for (U i = 0; i < 19; i++)
-            data[2 + i] = looks[i < 4 ? choices[i] : weapons[i - 4]].id;
-        mount_config(data, true);
-        config_error = igImFileWrite(data, sizeof(data), 1, f) != 1;
-        if (config_error)
-            LOG("choices.bin not writable");
-    } else if (igImFileRead(data, sizeof(data), 1, f) == 1 && data[0] == 0x32435748) {
+    if (choices_loaded) return;
+    if (storage_mount()) {
+        valid=record_load(choice_files,&selected_record.header,&tmp.header,sizeof(tmp),0x33574348);
+        forge_fs_unmountSaveData();
+        choices_loaded=true;
+        // Keep a change made while the user directory was still mounting.
+        // Only recover the generation number in that case.
+        if (config_error) return;
+        if (valid) {
+            cp(data,selected_record.data,sizeof(data));
+            U expr = selected_record.expression;
+            auto_blink = !(expr & 1);
+            voice_enabled = !(expr & 2);
+            set_strength(!auto_blink && (expr >> 2) <= STEPS ? expr >> 2 : 0);
+            LOG("expression blink=%u voice=%u manual=%u",auto_blink,voice_enabled,expr>>2);
+            LOG("choices restored revision=%u",selected_record.header.serial);
+        }
+    }
+    if (config_error) return;
+    if (!valid) {
+        U f=igImFileOpen("app:/nativeNX/wardrobe/choices.bin","rb");
+        valid=f && igImFileRead(data,sizeof(data),1,f)==1;
+        if (f)igImFileClose(f);
+    }
+    if (valid && data[0] == 0x32435748) {
+        for (U i=0;i<4;i++)choices[i]=0;
+        for (U i=0;i<15;i++)weapons[i]=0;
         keys = data[1] & 1;
         run_plugins = !(data[1] & 2);
         run_outfit_plugins = !(data[1] & 4);
@@ -73,7 +111,6 @@ static void config(bool write) {
                 weapons[i - 4] = match;
         }
     }
-    igImFileClose(f);
 }
 static void load(void) {
     for (U i = 0; i < 16; i++)

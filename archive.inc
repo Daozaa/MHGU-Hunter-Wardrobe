@@ -192,7 +192,7 @@ static U add_file(const char *path, U id, U slot) {
     a->size = a->types = a->span_count = a->hash[0] = a->hash[1] = 0;
     U stock = 0;
     a->stock[0] = 0;
-    if (looks[id].weapon) {
+    if (looks[id].weapon || armor_overlay(f)) {
         char original[384] = "app:/nativeNX/";
         U root = length(looks[id].dir);
         if (append(original, sizeof(original), path + root) && !open_game(&stock, original, 1))
@@ -249,8 +249,10 @@ static Archive *file_for(U h) {
     return 0;
 }
 static Archive *side_archive(const char *path);
+static Archive path_table;
 static U virtual_open(U *out, const char *s, int mode) {
     Archive *a = file_by_path(s);
+    if (mode == 1 && equal(s,"app:/nativeNX/wardrobe/paths.bin")) a=&path_table;
     if (!a) {
         const char *alt = mode == 1 ? companion(s) : 0;
         if (alt) {

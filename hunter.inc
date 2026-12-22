@@ -9,6 +9,7 @@ static U revision = 1;
 // claim a type-2 actor. Title demos and shop/creation models share this type.
 static U (*title_update)(U), (*card_update)(U);
 static U card_frame;
+static U preview_actor, preview_frame;
 static bool in_title, card_open;
 static U title_tick(U area) {
     bool old = in_title;
@@ -20,6 +21,8 @@ static U title_tick(U area) {
 static U card_tick(U menu) {
     U phase = AT(menu + 0x3c);
     card_open = phase >= 10 && phase <= 17;
+    if (!card_open)
+        preview_actor = 0;
     card_frame = frame;
     return card_update(menu);
 }
@@ -204,6 +207,10 @@ static U update_actor(U a) {
     // state. Type 2 is shared with other menus, so keep save_preview scoped.
     static U last[5], seen[5], w[5], armor[5], mount[5];
     bool preview = save_preview(a);
+    if (preview) {
+        preview_frame = frame;
+        preview_actor = a;
+    }
     U m = preview ? 4 : member(a);
     if (preview || m < 4) {
         U player = preview ? 0 : m;

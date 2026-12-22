@@ -20,6 +20,14 @@ extern U forge_fs_getRomFsMountPoint(void), forge_graphics_isMenuVisible(void);
 extern U forge_input_isKeyDown(U), forge_input_isKeyPressed(U), forge_input_isKeyReleased(U);
 extern U forge_input_getStickL(void), forge_input_getStickR(void);
 static U used_guest, n_guest, current_pack, current_suit;
+// Keep a diagnosis even when a rejected module's buffer is reused immediately.
+typedef struct {
+    const char *file, *reason;
+    char symbol[48];
+    U loaded;
+    bool hook_failed;
+} PackStatus;
+static PackStatus report[CAP + 1];
 static bool running(U id) { return id && (id == current_pack || id == current_suit); }
 extern void forge_log(int, const char *, ...);
 extern U forge_mem_getMainRodataAddr(void), forge_mem_getMainDataAddr(void),
@@ -73,19 +81,25 @@ static ForgeHook guest_hook(void *target, void *handler, PlaySource *orig) {
     if (orig)
         *orig = 0;
     U address = (U)handler, i = nroutes;
-    if (i >= ROUTES || !target || !handler)
-        return none;
     U id = 0;
     for (U g = 0; g < n_guest; g++)
         if (running(guests[g].id) && address - guests[g].start < guests[g].text)
             id = guests[g].id;
     if (!id)
         return none;
+    if (i >= ROUTES || !target) {
+        report[id].hook_failed = true;
+        LOG("module hook rejected pack=%u routes=%u", id, i);
+        return none;
+    }
     PlaySource previous = 0;
     hw_targets[i] = address;
     ForgeHook h = forge_hook_create(target, (void *)(hw_entries + 4 * i), &previous);
-    if (!previous)
+    if (!previous) {
+        report[id].hook_failed = true;
+        LOG("module hook unavailable pack=%u route=%u", id, i);
         return none;
+    }
     routes[i].id = id;
     routes[i].handler = address;
     routes[i].original = (U)previous;
@@ -96,6 +110,18 @@ static ForgeHook guest_hook(void *target, void *handler, PlaySource *orig) {
     LOG("module hook pack=%u route=%u", id, i);
     return h;
 }
+// Export addresses only. The caller uses the Forge ARM32 ImGui ABI.
+typedef struct { float x, y; } ButtonSize;
+extern bool igButton(const char *, ButtonSize);
+extern bool igCombo_Str(const char *, int *, const char *, int);
+extern bool igSmallButton(const char *), igColorEdit3(const char *, float *, int),
+    igColorEdit4(const char *, float *, int), igSliderFloat(const char *, float *, float, float, const char *, int),
+    igInputFloat(const char *, float *, float, float, const char *, int),
+    igInputInt(const char *, int *, int, int, int), igRadioButton_Bool(const char *, bool),
+    igRadioButton_IntPtr(const char *, int *, int), igTreeNode_Str(const char *);
+extern void igSameLine(float, float), igSeparator(void), igSpacing(void), igTreePop(void),
+    igPushID_Str(const char *), igPushID_Int(int), igPopID(void), igSetNextItemWidth(float);
+extern U forge_log_getLevel(void);
 static U guest_symbol(const char *s) {
     if (equal(s, "forge_hook_create"))
         return (U)guest_hook;
@@ -109,6 +135,7 @@ static U guest_symbol(const char *s) {
     if (equal(s, #f))                                                                                   \
     return (U)f
     ABI(forge_log);
+    ABI(forge_log_getLevel);
     ABI(forge_fs_getRomFsMountPoint);
     ABI(forge_graphics_isMenuVisible);
     ABI(forge_input_isKeyDown);
@@ -133,12 +160,30 @@ static U guest_symbol(const char *s) {
     ABI(igImFileWrite);
     ABI(igImFileClose);
     ABI(igImFileGetSize);
+    ABI(igButton);
+    ABI(igCombo_Str);
+    ABI(igSmallButton);
+    ABI(igColorEdit3);
+    ABI(igColorEdit4);
+    ABI(igSliderFloat);
+    ABI(igInputFloat);
+    ABI(igInputInt);
+    ABI(igRadioButton_Bool);
+    ABI(igRadioButton_IntPtr);
+    ABI(igTreeNode_Str);
+    ABI(igTreePop);
+    ABI(igSameLine);
+    ABI(igSeparator);
+    ABI(igSpacing);
+    ABI(igPushID_Str);
+    ABI(igPushID_Int);
+    ABI(igPopID);
+    ABI(igSetNextItemWidth);
     ABI(igCheckbox);
     ABI(igSliderInt);
     ABI(igTextUnformatted);
     ABI(igCollapsingHeader_TreeNodeFlags);
 #undef ABI
-    LOG("unavailable guest import %.80s", s);
     return 0;
 }
 static bool span(U p, U n, U size) { return p <= size && n <= size - p; }
@@ -153,17 +198,25 @@ typedef struct {
     Byte info, visibility;
     uint16_t section;
 } Symbol;
-static bool load_guest(Asset *a) {
-    if (n_guest >= GUEST_LIMIT || used_guest >= GUEST_SPACE)
+static bool load_guest(Asset *a, PackStatus *status) {
+    status->symbol[0] = 0;
+    status->reason = "插件格式或重定位不兼容";
+    if (n_guest >= GUEST_LIMIT || used_guest >= GUEST_SPACE) {
+        status->reason = "本次启动的插件数量或空间已满";
         return false;
+    }
     U f = igImFileOpen(a->file, "rb");
-    if (!f)
+    if (!f) {
+        status->reason = "无法打开插件";
         return false;
+    }
     uint64_t size = igImFileGetSize(f);
     U room = GUEST_SPACE - used_guest;
     Byte *b = hw_modules + used_guest;
     bool ok = size >= 128 && size <= room && igImFileRead(b, size, 1, f) == 1;
     igImFileClose(f);
+    if (size > room)
+        status->reason = "插件超出本次启动的剩余空间";
     if (!ok || AT(b + 16) != 0x304f524e || AT(b + 32))
         return false;
     U text = AT(b + 36), ro = AT(b + 40), data = AT(b + 48), bss = AT(b + 56);
@@ -171,8 +224,10 @@ static bool load_guest(Asset *a) {
         (ro | data) & 4095)
         return false;
     U end = data + AT(b + 52);
-    if (!span(end, bss, room))
+    if (!span(end, bss, room)) {
+        status->reason = "插件超出本次启动的剩余空间";
         return false;
+    }
     U mod = AT(b + 4);
     if ((mod & 3) || !span(mod, 8, end) || AT(b + mod) != 0x30444f4d)
         return false;
@@ -212,8 +267,12 @@ static bool load_guest(Asset *a) {
             return false;
         if (!sym->section) {
             values[j] = guest_symbol(s);
-            if (!values[j] && (sym->info >> 4) != 2)
+            if (!values[j] && (sym->info >> 4) != 2) {
+                LOG("unavailable guest import %.80s", s);
+                status->reason = "缺少接口";
+                append(status->symbol, sizeof(status->symbol), s);
                 return false;
+            }
         } else {
             if (sym->value > end + bss)
                 return false;
@@ -269,6 +328,7 @@ static bool load_guest(Asset *a) {
         g->load(&g->info);
     g->info.name[63] = 0;
     if (g->info.major > 2 || (g->info.major == 2 && g->info.minor)) {
+        status->reason = "需要更高版本的 Forge";
         g->id = 0;
         route_modules(current_pack);
         return false;
@@ -338,21 +398,41 @@ static void activate(U id) {
     if (!id || indexed[id])
         return;
     indexed[id] = true;
-    for (U j = 1; j <= assets_used; j++)
-        if (assets[j].owner == id && assets[j].plugin && !load_guest(assets + j))
-            LOG("skipped unsupported module %s", assets[j].file + assets[j].rel);
+    PackStatus *p = &report[id];
+    for (U j = 1; j <= assets_used; j++) {
+        Asset *a = assets + j;
+        if (a->owner != id || !a->plugin)
+            continue;
+        PackStatus attempt = {0};
+        if (load_guest(a, &attempt))
+            p->loaded++;
+        else {
+            p->file = a->file + a->rel;
+            p->reason = attempt.reason;
+            cp(p->symbol, attempt.symbol, sizeof(p->symbol));
+            LOG("skipped unsupported module %s pack=%u %s %s", p->file, id, p->reason, p->symbol);
+        }
+    }
 }
 static void module_frame(float dt) {
     U control = AT(base + 0x188ca48), manager = AT(base + 0x1885b58);
     U slot = control ? AT(control + 0x30) : 4;
     U actor = manager && slot < 4 ? AT(manager + 0x1c + 4 * slot) : 0;
-    U k = actor && member(actor) == 0 ? weapon_kind(actor) : 15;
+    // Only the save-card actor actually stepped by GU on the preceding
+    // frame may drive its weapon pack. Never use this for shop or demo actors.
+    bool preview = card_open && frame-card_frame<=1 && preview_actor &&
+                   frame-preview_frame<=1 && preview_binding.actor==preview_actor &&
+                   AT(preview_actor+0x13c8)==2 && !(BYTE(preview_actor+0x13cc)&8);
+    if (preview)
+        actor = preview_actor;
+    Binding *bound_weapon = preview ? &preview_binding : bindings;
+    U k = actor && (preview || member(actor) == 0) ? weapon_kind(actor) : 15;
     U look = k < 15 ? weapons[k] : 0;
-    if (!run_plugins || !with_plugin[look] || bindings[0].actor != actor ||
-        bindings[0].file[7] != looks[look].part[0])
+    if (!run_plugins || !with_plugin[look] || bound_weapon->actor != actor ||
+        bound_weapon->file[7] != looks[look].part[0])
         look = 0;
     U id = owner[look];
-    U outfit = actor && member(actor) == 0 && bindings[0].actor == actor ? choices[0] : 0;
+    U outfit = !preview && actor && member(actor) == 0 && bindings[0].actor == actor ? choices[0] : 0;
     // Do not run a pack before the corresponding local equipment request.
     bool bound = false;
     for (U j = 0; j < 5; j++)
@@ -362,11 +442,20 @@ static void module_frame(float dt) {
     U assets_id = bound ? owner[outfit] : 0;
     __atomic_store_n(&suit_layer, assets_id, __ATOMIC_RELEASE);
     U suit = run_outfit_plugins && with_plugin[outfit] ? assets_id : 0;
+    static bool was_preview;
+    if (preview) {
+        select_files(k < 15 && preview_binding.file[7] == looks[weapons[k]].part[0] ? weapons[k] : 0);
+        if (!was_preview)
+            LOG("save preview weapon kind=%u look=%u pack=%u", k, look, id);
+    } else if (was_preview)
+        select_files(k < 15 && bindings[0].file[7] == looks[weapons[k]].part[0] ? weapons[k] : 0);
+    bool same_context = was_preview==preview;
+    was_preview=preview;
     if (!actor)
         __atomic_store_n(&layer, 0, __ATOMIC_RELEASE);
     if (current_look != look || actor != current_actor || current_suit != suit) {
         U old = current_pack, previous = current_suit;
-        if (old && actor && current_actor == actor && k < 15 && current_look != look)
+        if (old && same_context && actor && current_actor == actor && k < 15 && current_look != look)
             present(actor, current_look, dt, true);
         current_suit = suit;
         route_modules(id);

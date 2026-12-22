@@ -1,7 +1,30 @@
 // Standalone Forge UI. Purple-lib only accepts registrations during its first
 // update, so missing that callback cannot be repaired by retrying add_options.
 // Reuse the native rows and commit through choose() to preserve HWC2 and refresh.
-extern bool igCombo_Str(const char *, int *, const char *, int);
+static void plugin_status(U id, const char *title) {
+    if (!id)
+        return;
+    PackStatus *p = report + id;
+    char label[256] = "";
+    append(label, sizeof(label), title);
+    append(label, sizeof(label), looks[id].name);
+    append(label, sizeof(label), p->file ? (p->loaded ? "  部分插件已跳过" : "  插件未加载") :
+           p->loaded ? "  插件已加载" : "  等待加载");
+    igTextUnformatted(label, 0);
+    if (p->file) {
+        char why[384] = "";
+        append(why, sizeof(why), p->reason);
+        if (p->symbol[0]) {
+            append(why, sizeof(why), " ");
+            append(why, sizeof(why), p->symbol);
+        }
+        append(why, sizeof(why), "  ");
+        append(why, sizeof(why), p->file);
+        igTextUnformatted(why, 0);
+    }
+    if (p->hook_failed)
+        igTextUnformatted("部分插件挂钩未成功，详见游戏日志。", 0);
+}
 static void forge_choice(Opt *page, U i, const char *suffix) {
     Row r;
     if (!row(page, 0, i, &r) || r.kind != PURPLELIB_ROW_LABELS ||
@@ -33,15 +56,18 @@ static void forge_choice(Opt *page, U i, const char *suffix) {
         choose(page, i, value);
 }
 static void wardrobe_gui(void) {
-    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 1.7  猎人衣橱##HunterWardrobe", 0))
+    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 1.8.0  猎人衣橱##HunterWardrobe", 0))
         return;
     if (!active) {
         igTextUnformatted(failure, 0);
         return;
     }
     igTextUnformatted(menu_status, 0);
+    plugin_status(current_suit, "人物  ");
+    if (current_pack != current_suit)
+        plugin_status(current_pack, "武器  ");
     if (config_error)
-        igTextUnformatted("配置文件读写失败，请检查 wardrobe/choices.bin 的写入权限。", 0);
+        igTextUnformatted("配置未保存，请检查当前用户的存档目录。", 0);
     if (!count)
         igTextUnformatted("未找到外观，请检查 romfs/nativeNX/skin/mods/ 后重启。", 0);
     if (rows[0]) {
