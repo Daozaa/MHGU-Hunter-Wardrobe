@@ -143,8 +143,12 @@ void forge_onInit(void) {
     if (count)
         bind_files(true);
     install_visibility();
+    if (AT(GU(0x5e7000)) == 0xe5d01085 && AT(GU(0x5e7004)) == 0xe351000a &&
+        AT(GU(0x5e5910)) == 0xe3061bfc && AT(GU(0x5e5928)) == 0xe3100901)
+        LINK(0x5e7000, reset_window_update, options_update);
+    LOG("reset menu return=%u", !!options_update);
     active = true;
-    LOG("2.2.0 active, looks=%u", count);
+    LOG("2.2.1 active, looks=%u", count);
 }
 void purplelib_on_register(const Api *a) {
     if (api)
@@ -167,6 +171,7 @@ void forge_onUpdate(float dt) {
         config(false);
         if (choices_loaded)revision++;
     }
+    update_reset_page();
     // Coalesce continuous slider updates. The native menu also flushes on close.
     if ((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame % 180)))
         config(true);

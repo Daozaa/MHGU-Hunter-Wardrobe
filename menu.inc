@@ -1,5 +1,6 @@
 static Opt main_menu, party, guns, settings, mounts, cat_page, profile_page, room_page, about;
-static Opt rule_pages[TRIGGER_COUNT];
+static Opt rule_pages[TRIGGER_COUNT], reset_page;
+enum { RESET_ROW = 7, MAIN_COUNT };
 enum { SHOW_WST, WAIST_KEY, SHORTCUT, PREVIEW_KEY, OUTFIT_PLUGIN, WEAPON_PLUGIN,
        WEAPON_MOUNT, HIDE_SHEATHED, ABOUT, SETTING_COUNT };
 static char const *labels[CATEGORIES][CAP + 1];
@@ -29,9 +30,52 @@ static bool shown(void) {
         if (api->options_shown(rule_pages + i)) return true;
     return (api->options_shown(&main_menu) || api->options_shown(&party) || api->options_shown(&guns) ||
             api->options_shown(&cat_page) || api->options_shown(&profile_page) || api->options_shown(&about) || api->options_shown(&room_page) ||
-            api->options_shown(&settings) || api->options_shown(&mounts));
+            api->options_shown(&reset_page) || api->options_shown(&settings) || api->options_shown(&mounts));
 }
 #include "config.inc"
+static enum ResetResult reset_result;
+static bool return_from_reset;
+static void (*options_update)(U);
+
+// Purple-lib runs actions after the native redraw. Return through the
+// Options window's own back path on its next update, scoped to this page.
+static void reset_window_update(U window) {
+    if (!return_from_reset || !api->options_shown(&reset_page) ||
+        AT(window + 0x74) != 1 || AT(window + 0x80) != 1) {
+        options_update(window);
+        return;
+    }
+    U pad = AT(GU(0x188c670));
+    if (!pad) {
+        options_update(window);
+        return;
+    }
+    return_from_reset = false;
+    U pressed = AT(pad + 0x6bfc);
+    AT(pad + 0x6bfc) = 0x4000;
+    options_update(window);
+    AT(pad + 0x6bfc) = pressed;
+}
+
+static void update_reset_page(void) {
+    if (reset_result == RESET_IDLE) return;
+    if (api->options_shown(&reset_page) && (return_from_reset || !options_update)) return;
+    return_from_reset = false;
+    if (!api->options_shown(&main_menu))
+        reset_result = RESET_IDLE;
+}
+static const char reset_name[] = "初始化所有选项";
+static const char reset_question[] = "是否初始化所有选项？";
+static const char reset_help[] = "恢复原版外观和默认设置，清空变身配置。保留外观文件和游戏存档。";
+static const char *reset_message(enum ResetResult result) {
+    switch (result) {
+        case RESET_DONE: return "已初始化所有选项";
+        case RESET_CANCELLED: return "已取消";
+        case RESET_FAILED: return "保存失败，请重试";
+        case RESET_BACKUP_PENDING: return config_error ? "已重置，备份待写入" : "已初始化所有选项";
+        default: return reset_question;
+    }
+}
 static void load(void) {
     for (U i = 0; i < CATEGORIES; i++)
         labels[i][0] = "原版外观";
@@ -48,6 +92,7 @@ static void load(void) {
 static const char *title(void *c, U lang) {
     U event = rule_index(c);
     if (event < TRIGGER_COUNT) return event_names[event];
+    if (c == &reset_page) return options_update ? reset_question : reset_message(reset_result);
     if (c == &about) return "关于";
     if (c == &room_page) return "管家外观";
     if (c == &cat_page) return "随从猫外观";
@@ -67,6 +112,16 @@ static bool row(void *c, U lang, U i, Row *r) {
     static const char *enabled[] = {"关闭", "开启"};
     static const char *none[] = {"未安装"};
     static const char *visible[] = {"隐藏", "显示"};
+    if (c == &reset_page) {
+        if (i > 1) return false;
+        if (options_update || reset_result == RESET_IDLE) {
+            *r = (Row){i ? "是" : "否", i ? reset_help : "保留当前选项。按 B 也可返回。", 0, 0, PURPLELIB_ROW_ACTION};
+        } else {
+            *r = (Row){i ? "按 B 返回" : reset_message(reset_result), "按 B 返回猎人衣橱。",
+                       0, 0, PURPLELIB_ROW_ACTION, .flags = PURPLELIB_ROW_DISABLED};
+        }
+        return true;
+    }
     if (c == &room_page) {
         if (i > 2) return false;
         if (i == 2) {
@@ -88,11 +143,11 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v2.2.0",author,0,0,PURPLELIB_ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v2.2.1",author,0,0,PURPLELIB_ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
-              c == &cat_page ? CAT_SLOTS : c == &main_menu ? 7 : 4))
+              c == &cat_page ? CAT_SLOTS : c == &main_menu ? MAIN_COUNT : 4))
         return false;
     if (c == &mounts) {
         U k = kind_at(i);
@@ -122,6 +177,12 @@ static bool row(void *c, U lang, U i, Row *r) {
                        enabled, 2, .flags = draw_part ? 0 : PURPLELIB_ROW_DISABLED};
         else
             *r = (Row){"武器挂点", "默认跟随外观，可按武器种类调整背负位置。", 0, 0, PURPLELIB_ROW_PAGE};
+        return true;
+    }
+    if (c == &main_menu && i == RESET_ROW) {
+        static const char *status;
+        status = reset_result == RESET_IDLE ? "" : reset_result == RESET_DONE ? "已初始化" : reset_message(reset_result);
+        *r = (Row){reset_name, reset_help, &status, 1, PURPLELIB_ROW_PAGE};
         return true;
     }
     if (c == &main_menu && i) {
@@ -155,7 +216,7 @@ static U get(void *c, U i) {
         return mount_mode[kind_at(i)];
     if (c == &room_page) return i < 2 ? look_position(i ? PALICO : 0,attendants[i]) : !home_hidden;
     if (c == &profile_page) return profile_value(i);
-    if (c == &about) return 0;
+    if (c == &about || c == &reset_page) return 0;
     U event = rule_index(c);
     if (event < TRIGGER_COUNT) return rule_value(event, i);
     if (c == &settings && i == SHOW_WST) return !current_waist_hidden();
@@ -173,7 +234,7 @@ static U get(void *c, U i) {
     return look_position(k, v);
 }
 static void choose(void *c, U i, U v) {
-    if (!active || c == &about) return;
+    if (!active || c == &about || c == &reset_page) return;
     if (c == &room_page) {
         U kind = i ? PALICO : 0;
         if (i == 2 && v<=1) {
@@ -244,6 +305,13 @@ static void choose(void *c, U i, U v) {
 }
 static void page_action(void *c, U i) {
     if (!active) return;
+    if (c == &reset_page) {
+        if (!return_from_reset && reset_result == RESET_IDLE && api->options_shown(&reset_page)) {
+            reset_result = i == 1 ? reset_all_options() : RESET_CANCELLED;
+            return_from_reset = options_update != 0;
+        }
+        return;
+    }
     if (c==&profile_page && i==FX_PLAY) play_sample();
     U event=rule_index(c);
     if (event<TRIGGER_COUNT && i==RULE_PLAY) play_event(event);
@@ -260,7 +328,8 @@ static void setup(void) {
         LOG("diagnostic menu=%u", api->add_options(&main_menu));
         return;
     }
-    main_menu = menu(&main_menu, 7, 0, 0);
+    main_menu = menu(&main_menu, MAIN_COUNT, 0, 0);
+    reset_page = menu(&reset_page, 2, &main_menu, RESET_ROW);
     party = menu(&party, 4, &main_menu, 1);
     guns = menu(&guns, 14, &main_menu, 2);
     cat_page = menu(&cat_page, CAT_SLOTS, &main_menu, 3);
@@ -273,7 +342,8 @@ static void setup(void) {
     about = menu(&about, 2, &settings, ABOUT);
     bool ok = api->add_options(&main_menu) && api->add_options(&party) && api->add_options(&guns) &&
               api->add_options(&cat_page) && api->add_options(&profile_page) &&
-              api->add_options(&room_page) && api->add_options(&settings) && api->add_options(&mounts) && api->add_options(&about);
+              api->add_options(&room_page) && api->add_options(&settings) && api->add_options(&mounts) &&
+              api->add_options(&about) && api->add_options(&reset_page);
     for (U i = 0; i < TRIGGER_COUNT && ok; ++i)
         ok = api->add_options(rule_pages + i);
     menu_registered = ok;

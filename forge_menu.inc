@@ -63,8 +63,39 @@ static void forge_choice(Opt *page, U i, const char *suffix) {
     if (igCombo_Str(label, &value, items, 7) && (U)value < r.label_count && (U)value != old)
         choose(page, i, value);
 }
+static void forge_reset_options(void) {
+    static bool confirming;
+    static U last_frame;
+    static enum ResetResult result;
+    if (frame - last_frame > 2) {
+        confirming = false;
+        result = RESET_IDLE;
+    }
+    last_frame = frame;
+    igSeparator();
+    if (!confirming) {
+        if (igButton(reset_name, (ButtonSize){0,0})) {
+            confirming = true;
+            result = RESET_IDLE;
+        }
+        if (result != RESET_IDLE) igTextUnformatted(reset_message(result), 0);
+        return;
+    }
+    igTextUnformatted(reset_question, 0);
+    igTextUnformatted("恢复所有外观和设置，清空变身配置。", 0);
+    igTextUnformatted("保留外观文件和游戏存档。", 0);
+    if (igButton("否##hwResetNo", (ButtonSize){72,0})) {
+        confirming = false;
+        result = RESET_CANCELLED;
+    }
+    igSameLine(0, 12);
+    if (igButton("是##hwResetYes", (ButtonSize){72,0})) {
+        confirming = false;
+        result = reset_all_options();
+    }
+}
 static void wardrobe_gui(void) {
-    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 2.2.0  猎人衣橱##HunterWardrobe", 0))
+    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 2.2.1  猎人衣橱##HunterWardrobe", 0))
         return;
     if (!active) {
         igTextUnformatted(failure, 0);
@@ -153,10 +184,11 @@ static void wardrobe_gui(void) {
     for (U i = 0; i < SETTING_COUNT; i++)
         forge_choice(&settings, i, "##hwSettings");
     if (igCollapsingHeader_TreeNodeFlags("关于##hwAbout",0)) {
-        igTextUnformatted("猎人衣橱 v2.2.0",0);
+        igTextUnformatted("猎人衣橱 v2.2.1",0);
         igTextUnformatted(author,0);
     }
     if (igCollapsingHeader_TreeNodeFlags("武器挂点##hwMounts", 0))
         for (U i = 0; i < 14; i++)
             forge_choice(&mounts, i, "##hwMount");
+    forge_reset_options();
 }
