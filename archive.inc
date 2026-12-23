@@ -243,10 +243,12 @@ static U add_file(const char *path, U id, U slot) {
     a->look = id;
     return ++nfiles;
 }
+#include "room.inc"
 // A private virtual ARC streams all original payloads verbatim except its directory and MRL.
 static struct {
     U h, stock;
     Archive *a;
+    bool room;
 } streams[80];
 static Archive *file_by_path(const char *s) {
     if (!prefix(s, "app:/nativeNX/arc/hw/"))
@@ -273,7 +275,8 @@ static Archive *file_for(U h) {
 static Archive *side_archive(const char *path);
 static Archive path_table;
 static U virtual_open(U *out, const char *s, int mode) {
-    Archive *a = file_by_path(s);
+    Archive *room = mode == 1 ? open_room(s) : 0;
+    Archive *a = room ? room : file_by_path(s);
     if (mode == 1 && equal(s,"app:/nativeNX/wardrobe/paths.bin")) a=&path_table;
     if (!a) {
         const char *alt = mode == 1 ? companion(s) : 0;
@@ -290,6 +293,10 @@ static U virtual_open(U *out, const char *s, int mode) {
     if (mode != 1)
         return 0x202;
     U result = open_game(out, a->file, mode);
+    if (result && room) {
+        free_room(room);
+        return open_game(out,s,mode);
+    }
     if (result)
         return result;
     for (U i = 0; i < 80; i++) {
@@ -297,10 +304,15 @@ static U virtual_open(U *out, const char *s, int mode) {
         if (__atomic_compare_exchange_n(&streams[i].h, &v, ~0u, false, __ATOMIC_ACQUIRE,
                                         __ATOMIC_RELAXED)) {
             streams[i].a = a;
+            streams[i].room = !!room;
             streams[i].stock = 0;
             if (a->stock && open_game(&streams[i].stock, a->stock, 1)) {
                 __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
                 close_game(*out);
+                if (room) {
+                    free_room(room);
+                    return open_game(out,s,mode);
+                }
                 return 0x202;
             }
             __atomic_store_n(&streams[i].h, *out, __ATOMIC_RELEASE);
@@ -309,6 +321,10 @@ static U virtual_open(U *out, const char *s, int mode) {
         }
     }
     close_game(*out);
+    if (room) {
+        free_room(room);
+        return open_game(out,s,mode);
+    }
     return 0x202;
 }
 static U virtual_kind(U *out, const char *s) {
@@ -324,6 +340,7 @@ static void virtual_close(U h) {
             if (h && __atomic_load_n(&streams[i].h, __ATOMIC_ACQUIRE) == h) {
                 if (streams[i].stock)
                     close_game(streams[i].stock);
+                if (streams[i].room) free_room(streams[i].a);
                 __atomic_store_n(&streams[i].h, 0, __ATOMIC_RELEASE);
                 __atomic_sub_fetch(&live_count, 1, __ATOMIC_RELEASE);
                 break;

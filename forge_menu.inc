@@ -27,15 +27,22 @@ static void plugin_status(U id, const char *title) {
 }
 static void forge_choice(Opt *page, U i, const char *suffix) {
     Row r;
-    if (!row(page, 0, i, &r) || r.kind != PURPLELIB_ROW_LABELS ||
+    if (!row(page, 0, i, &r) || (r.kind != PURPLELIB_ROW_LABELS && r.kind != PURPLELIB_ROW_NUMBERS) ||
         (r.flags & PURPLELIB_ROW_DISABLED))
         return;
     char label[96] = "";
     append(label, sizeof(label), page == &settings && i == SHOW_WST ? "显示腰部防具" :
-                                  page == &valor_page && i == NORMAL_WAIST ? "常态显示腰部" : r.name);
+                                  page == &profile_page && i == BASE_WAIST ? "常态显示腰部" : r.name);
     append(label, sizeof(label), suffix);
     U old = get(page, i);
-    if (page == &settings || (page == &valor_page && (i == NORMAL_WAIST || i == PREVIEW))) {
+    if (r.kind == PURPLELIB_ROW_NUMBERS) {
+        int percent = old + 1;
+        if (igSliderInt(label, &percent, 1, 100, "%d%%", 0))
+            choose(page,i,percent - 1);
+        return;
+    }
+    if (page == &settings || (page == &profile_page && i == BASE_WAIST) ||
+        (rule_index(page) < TRIGGER_COUNT && i == RULE_PREVIEW)) {
         bool on = old != 0;
         if (igCheckbox(label, &on))
             choose(page, i, on);
@@ -57,7 +64,7 @@ static void forge_choice(Opt *page, U i, const char *suffix) {
         choose(page, i, value);
 }
 static void wardrobe_gui(void) {
-    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 1.9.0  猎人衣橱##HunterWardrobe", 0))
+    if (!igCollapsingHeader_TreeNodeFlags("Hunter Wardrobe 2.2.0  猎人衣橱##HunterWardrobe", 0))
         return;
     if (!active) {
         igTextUnformatted(failure, 0);
@@ -83,11 +90,57 @@ static void wardrobe_gui(void) {
         for (U i=0; i<CAT_SLOTS; ++i)
             forge_choice(&cat_page,i,"##hwCats");
     }
-    if (rows[0] && igCollapsingHeader_TreeNodeFlags("勇气换装##hwValor",0)) {
-        for (U i=0; i<VALOR_COUNT; ++i)
-            forge_choice(&valor_page,i,"##hwValor");
-        if (preview_keys && !in_quest && valor_mode)
-            igTextUnformatted("选档或村庄按 LB + ↑ 预览，再按一次退出。",0);
+    if (igCollapsingHeader_TreeNodeFlags("管家外观##hwHome",0)) {
+        igTextUnformatted("切换村庄或重新读档后生效。人物和艾露猫管家分开设置。",0);
+        forge_choice(&room_page,0,"##hwHost");
+        forge_choice(&room_page,1,"##hwHost");
+        forge_choice(&room_page,2,"##hwHost");
+    }
+    if (rows[0] && igCollapsingHeader_TreeNodeFlags("变身配置##hwTransform",0)) {
+        static const char *suffix[] = {"##hwHP", "##hwBrave", "##hwStart", "##hwFaint1", "##hwFaint2"};
+        forge_choice(&profile_page,PROFILE_SOURCE,"##hwProfile");
+        forge_choice(&profile_page,PROFILE_PARENT,"##hwProfile");
+        igTextUnformatted(parent_help(),0);
+        forge_choice(&profile_page,BASE_WAIST,"##hwProfile");
+        forge_choice(&profile_page,FX_DEFAULT,"##hwProfile");
+        forge_choice(&profile_page,FX_LOOK,"##hwProfile");
+        if (can_sample_fx() && look_effect(edit_look)!=FX_OFF && igButton("试播特效##hwPlay",(ButtonSize){0,0})) play_sample();
+        for (U event = 0; event < TRIGGER_COUNT; ++event) {
+            char label[96] = "";
+            append(label,sizeof(label),event_names[event]);
+            append(label,sizeof(label),suffix[event]);
+            if (!igCollapsingHeader_TreeNodeFlags(label,0)) continue;
+            igTextUnformatted(event_help[event],0);
+            Opt *page = rule_pages + event;
+            forge_choice(page,RULE_MODE,suffix[event]);
+            RuleRef ref = rule_for(edit_look,event);
+            if (ref.owner != edit_look) {
+                igTextUnformatted("规则来源",0);
+                igTextUnformatted(look_label(ref.owner),0);
+                Row summary;
+                profile_row(FIRST_RULE + event,&summary);
+                igTextUnformatted(summary.labels[0],0);
+                if (event == LOW_HP) {
+                    char value[] = "000%";
+                    digits(value,threshold(ref.owner));
+                    igTextUnformatted(value + (value[0] == '0') + (threshold(ref.owner) < 10),0);
+                }
+            }
+            if (event == LOW_HP) forge_choice(page,RULE_HP,suffix[event]);
+            forge_choice(page,RULE_TARGET,suffix[event]);
+            forge_choice(page,RULE_WAIST,suffix[event]);
+            forge_choice(page,RULE_EFFECT,suffix[event]);
+            if (can_sample_fx() && enabled_rule(ref.rule) && rule_effect(ref)!=FX_OFF) {
+                char button[80]="试播此特效";
+                append(button,sizeof(button),suffix[event]);
+                if (igButton(button,(ButtonSize){0,0})) play_event(event);
+            }
+            forge_choice(page,RULE_PREVIEW,suffix[event]);
+        }
+        forge_choice(&profile_page,PREVIEW,"##hwProfile");
+        forge_choice(&profile_page,TEST_HP,"##hwProfile");
+        igTextUnformatted(current_waist_hidden() ? "当前显示（腰部隐藏）" : "当前显示",0);
+        igTextUnformatted(look_label(player_look()),0);
     }
     if (count > rows[0] + rows[PALICO]) {
         igTextUnformatted("武器外观", 0);
@@ -99,6 +152,10 @@ static void wardrobe_gui(void) {
         igTextUnformatted("腰部防具需选择带 wst.arc 的人物外观。", 0);
     for (U i = 0; i < SETTING_COUNT; i++)
         forge_choice(&settings, i, "##hwSettings");
+    if (igCollapsingHeader_TreeNodeFlags("关于##hwAbout",0)) {
+        igTextUnformatted("猎人衣橱 v2.2.0",0);
+        igTextUnformatted(author,0);
+    }
     if (igCollapsingHeader_TreeNodeFlags("武器挂点##hwMounts", 0))
         for (U i = 0; i < 14; i++)
             forge_choice(&mounts, i, "##hwMount");

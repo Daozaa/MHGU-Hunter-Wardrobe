@@ -76,11 +76,10 @@ static Look looks[CAP + 1];
 static U owner[CAP + 1];
 static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_plugins = 1;
 static U hide_sheathed, waist_keys = 1, preview_keys = 1;
-static U cats[CAT_SLOTS], valor_mode, valor_look, valor_waist;
+static U cats[CAT_SLOTS];
 static bool waist_hidden[CAP + 1];
-enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST };
+enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
-static bool valor_preview, valor_active;
 static bool with_plugin[CAP + 1];
 #include "expression.inc"
 #include "storage.inc"
@@ -98,6 +97,7 @@ static const char *menu_status = "未收到 Purple-lib 注册回调，可直接�
 #include "overlay.inc"
 #include "modules.inc"
 void forge_onLoad(ForgeInfo *p) {
+    // Required Forge ABI, independent of the wardrobe release.
     p->major = 1;
     p->minor = 6;
     p->patch = 3;
@@ -144,7 +144,7 @@ void forge_onInit(void) {
         bind_files(true);
     install_visibility();
     active = true;
-    LOG("1.9.0 active, looks=%u", count);
+    LOG("2.2.0 active, looks=%u", count);
 }
 void purplelib_on_register(const Api *a) {
     if (api)
@@ -167,9 +167,11 @@ void forge_onUpdate(float dt) {
         config(false);
         if (choices_loaded)revision++;
     }
-    if (choices_loaded && config_error && !(frame % 180))
+    // Coalesce continuous slider updates. The native menu also flushes on close.
+    if ((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame % 180)))
         config(true);
     module_frame(dt);
     expression_update(dt);
+    tick_fx(dt);
     controls();
 }

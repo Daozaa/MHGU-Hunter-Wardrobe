@@ -19,15 +19,13 @@ static U title_tick(U area) {
     return r;
 }
 static U card_directions(void);
+static void stop_preview(void);
 static U card_tick(U menu) {
     U phase = AT(menu + 0x3c);
     card_open = phase >= 10 && phase <= 17;
     if (!card_open) {
         preview_actor = 0;
-        if (valor_preview) {
-            valor_preview = false;
-            revision++;
-        }
+        stop_preview();
     }
     card_frame = frame;
     // GU reads sFestaPad.menu.pressed before the library's hold takes effect.
@@ -119,7 +117,7 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     if ((kind == 42 || kind == 44) && slot < 5) {
         bool card = save_preview(actor);
         if (card || member(actor) == 0) {
-            track_valor(actor, card);
+            track_hunter(actor, card);
             if (!card) select_outfit(player_look());
         }
         q = pick(actor, slot);
@@ -231,10 +229,13 @@ static U read_resource(U manager, U key) {
         prepared_model = res;
     return res;
 }
+#include "effects.inc"
+#include "swap.inc"
 static U update_actor(U a) {
     // The save model borrows local choices, never the live player's refresh
     // state. Type 2 is shared with other menus, so keep save_preview scoped.
     static U last[5], seen[5], w[5], armor[5], mount[5];
+    static bool hidden[5];
     bool preview = save_preview(a);
     if (preview) {
         preview_frame = frame;
@@ -244,18 +245,31 @@ static U update_actor(U a) {
     if (preview || m < 4) {
         U player = preview ? 0 : m;
         if (!player) {
-            track_valor(a, preview);
+            bool was_playing=in_quest;
+            track_hunter(a, preview);
             local_frame = frame;
+            if (fx_actor != a || frame-fx_seen > 3) {
+                fx.kind = 0;
+                fx_begin_quest = 0;
+                if (!was_playing && in_quest && (player_look()!=choices[0] ||
+                    (looks[player_look()].part[WAIST] && current_waist_hidden() != waist_hidden[choices[0]])))
+                    fx_begin_quest = a;
+            }
+            fx_actor = preview ? 0 : a;
+            fx_seen = frame;
         }
         U outfit = hunter_look(player);
         U kind = weapon_kind(a), weap = player == 0 && kind < 15 ? weapons[kind] : 0;
         U mode = weap ? mount_mode[kind] : 0;
         if (last[m] != a) {
+            swaps[m] = (Swap){0};
+            poses[m].owner = 0;
             last[m] = a;
             mount[m] = mode;
             w[m] = weap;
             armor[m] = outfit;
             seen[m] = revision;
+            hidden[m] = !player && current_waist_hidden();
         }
         if (seen[m] != revision) {
             U dirty = (armor[m] != outfit ? 62 : 0) | (w[m] != weap || mount[m] != mode ? 1 : 0);
@@ -271,6 +285,14 @@ static U update_actor(U a) {
                     idle = false;
             }
             if (idle) {
+                if (dirty) begin_swap(a, m, dirty, hidden[m]);
+                if (!player && !preview) {
+                    if ((dirty & 62) && swaps[m].actor == a)
+                        start_fx(a,next_effect,false,false);
+                    else if (!(dirty & 62) && hidden[m] != current_waist_hidden())
+                        start_fx(a,next_effect,true,false);
+                }
+                hidden[m] = !player && current_waist_hidden();
                 AT(a + 0x2480) |= dirty;
                 LOG("refresh %x member=%u bits=%x", a, m, dirty);
                 mount[m] = mode;
@@ -285,18 +307,31 @@ static U update_actor(U a) {
 }
 #define LINK(off, handler, original)                                                                    \
     forge_hook_create((void *)GU(off), (void *)handler, (void *)&original)
-// GU 1.4.0. Only skip rendering. Preserve draw groups, transforms, animation,
-// and any visibility choices made by the engine or an attached plugin.
+// First-draw initialization runs before visibility filtering so a hidden
+// split waist will already have a pose if the player reveals it later.
 static void (*draw_part)(U, U);
 static void visible_part(U part, U context) {
-    if (AT(part) == GU(0x1751ee0) && current_waist_hidden()) {
+    if (AT(part) == GU(0x1751ee0)) {
         U actor = AT(part + 0x30);
+        first_armor_draw(actor,part);
+        if (fx_begin_quest && actor == fx_begin_quest) {
+            fx_begin_quest=0;
+            if (!fx.kind) start_fx(actor,next_effect,player_look()==choices[0],true);
+        }
+        if (fx.kind && fx.actor == actor) capture_fx(actor,context);
         bool card = actor && actor == preview_actor && card_open && frame - card_frame <= 2;
         const Binding *bound = card ? &preview_binding : bindings;
-        if (actor && bound->actor == actor && (card || member(actor) == 0) &&
-            AT(actor + 0x2384 + 4 * WAIST) == part &&
-            bound->file[WAIST] == looks[player_look()].part[WAIST])
-            return;
+        if (actor && bound->actor == actor && AT(actor + 0x2384 + 4 * WAIST) == part &&
+            (card || member(actor) == 0)) {
+            // Tickets already name the incoming files while GU is still
+            // drawing the previous model. Keep its split part in sync.
+            const Swap *job = &swaps[card ? 4 : 0];
+            if (job->actor == actor && (job->mask & BODY_SLOTS)) {
+                if (job->old_waist_hidden) return;
+            } else if (current_waist_hidden() &&
+                       bound->file[WAIST] == looks[player_look()].part[WAIST])
+                return;
+        }
     }
     if (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) && AT(part) == GU(0x1752088)) {
         U a = AT(part + 0x30);
@@ -309,6 +344,11 @@ static void visible_part(U part, U context) {
 static void install_visibility(void) {
     if (AT(GU(0x303c0c)) == 0xea08d864 && AT(GU(0x539da4)) == 0xe92d4830)
         LINK(0x539da4, visible_part, draw_part);
+    pose_supported = draw_part && advance_parts && request_extra && pose_build();
+    if (pose_supported && fx_build())
+        LINK(0xbb0758,fx_commit,commit_scene);
+    LOG("scene effects ready=%u",!!commit_scene);
+    LOG("armor first pose ready=%u", pose_supported);
     LOG("weapon visibility ready=%u hide=%u", !!draw_part, hide_sheathed);
 }
 static bool install_routes(void) {
@@ -319,5 +359,14 @@ static bool install_routes(void) {
     LINK(0x288d10, part_resources, prepare);
     LINK(0x27b34c, route_ticket, ticket);
     LINK(0x2861f0, update_actor, step);
+    if (AT(GU(0x288954)) == 0xe92d4ff0 && AT(GU(0x288958)) == 0xe24dd014 &&
+        AT(GU(0x288c18)) == 0xe92d4070 && AT(GU(0x289a9c)) == 0xe7c9049f &&
+        AT(GU(0x27b3c0)) == 0xe0800101 && AT(GU(0x27ba64)) == 0xe30103d0 &&
+        AT(GU(0x27bacc)) == 0xe5901150 && AT(GU(0x27bb54)) == 0xe3a00003 &&
+        AT(GU(0x27b410)) == 0xe92d4ff0 && AT(GU(0x27b414)) == 0xe24dd004) {
+        LINK(0x27b410, request_once, request_extra);
+        LINK(0x288954, finish_swap, advance_parts);
+    }
+    LOG("smooth swap ready=%u", advance_parts && request_extra);
     return path_builder && lookup && prepare && ticket && step;
 }

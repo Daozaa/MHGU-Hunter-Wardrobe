@@ -1,4 +1,4 @@
-// Small bounded zlib decoder for material tables only. Meshes and textures pass through.
+// Bounded zlib decoder for material tables and compatible split outfits.
 typedef struct {
     const Byte *p;
     U bits, end;
@@ -6,24 +6,33 @@ typedef struct {
 } Bits;
 typedef struct {
     unsigned short freq[16], value[288];
+    unsigned short fast[512];
 } Codes;
 static U take(Bits *b, U n) {
     if (b->bits + n > b->end) {
         b->bad = true;
         return 0;
     }
-    U r = 0;
-    for (U i = 0; i < n; i++, b->bits++)
-        r |= ((b->p[b->bits >> 3] >> (b->bits & 7)) & 1) << i;
+    // At most 16 bits. end excludes the four-byte zlib checksum.
+    const Byte *p = b->p + (b->bits >> 3);
+    U r = ((p[0] | p[1]<<8 | p[2]<<16) >> (b->bits & 7)) & ((1u<<n)-1);
+    b->bits += n;
     return r;
 }
-static bool build(Codes *t, Byte *sizes, U n) {
+static bool build(Codes *t, Byte *sizes, U n, bool fast) {
     U slots = 1, j = 0;
+    if (fast) for (U i=0;i<512;i++) t->fast[i]=0;
     for (U b = 1; b < 16; b++) {
         U start = j;
         for (U i = 0; i < n; i++)
-            if (sizes[i] == b)
+            if (sizes[i] == b) {
+                if (fast && b<=9) {
+                    U value=(1u<<b)-2u*slots+(j-start), rev=0;
+                    for (U k=0;k<b;k++) rev=(rev<<1)|((value>>k)&1);
+                    for (U k=rev;k<512;k+=1u<<b) t->fast[k]=(i<<4)|b;
+                }
                 t->value[j++] = i;
+            }
         t->freq[b] = j - start;
         slots *= 2;
         if (slots < t->freq[b])
@@ -33,6 +42,14 @@ static bool build(Codes *t, Byte *sizes, U n) {
     return true;
 }
 static U symbol(Bits *b, Codes *t) {
+    if (b->end > 65535u*8 && b->bits+9 <= b->end) {
+        const Byte *p = b->p + (b->bits >> 3);
+        U word=t->fast[((p[0]|p[1]<<8)>>(b->bits&7))&511];
+        if (word) {
+            b->bits += word&15;
+            return word>>4;
+        }
+    }
     U v = 0, i = 0;
     for (U n = 1; n <= 15; n++) {
         v = v * 2 + take(b, 1);
@@ -57,10 +74,11 @@ static U adler(const Byte *p, U n) {
     return a | (b << 16);
 }
 static bool unpack(const Byte *in, U size, Byte *out, U len) {
-    if (size < 6 || size > 65535 || (in[0] & 15) != 8 || in[0] > 120 || in[1] & 32 ||
+    if (size < 6 || size > 5*1024*1024 || (in[0] & 15) != 8 || in[0] > 120 || in[1] & 32 ||
         ((U)in[0] * 256 + in[1]) % 31)
         return false;
     Bits b = {in, 16, (size - 4) * 8, false};
+    bool fast = b.end > 65535u*8;
     U pos = 0, last;
     static Codes lit, dist, cl;
     static Byte seq[320];
@@ -90,7 +108,7 @@ static bool unpack(const Byte *in, U size, Byte *out, U len) {
                                         11, 4,  12, 3, 13, 2, 14, 1, 15};
             for (U j = 0; j < 19; j++)
                 seq[perm[j]] = j < k ? take(&b, 3) : 0;
-            if (!build(&cl, seq, 19))
+            if (!build(&cl, seq, 19, fast))
                 return false;
             U i = 0;
             while (i < l + d) {
@@ -108,7 +126,7 @@ static bool unpack(const Byte *in, U size, Byte *out, U len) {
                     seq[i++] = value;
             }
         }
-        if (!build(&lit, seq, l) || !build(&dist, seq + l, d))
+        if (!build(&lit, seq, l, fast) || !build(&dist, seq + l, d, fast))
             return false;
         for (;;) {
             U v = symbol(&b, &lit);
