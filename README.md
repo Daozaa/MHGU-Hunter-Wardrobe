@@ -1,5 +1,7 @@
 # MHGU 猎人衣橱 2.2.1
 
+**Windows MHGUXX-Relink 版** · [下载 v3.0.0-beta.4 预发布版](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v3.0.0-beta.4) · [安装说明和源码](mhguxx-relink/README.md)
+
 BY_Daze/岛子乐
 
 在游戏里切换猎人、武器和随从猫外观，无需穿上原 MOD 指定的防具。衣橱只在本机替换外观，保留实际装备。第三方插件的行为由插件作者决定。

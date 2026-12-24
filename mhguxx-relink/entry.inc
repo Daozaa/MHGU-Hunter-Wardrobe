@@ -1,0 +1,89 @@
+// Relink fills romfs_host_path only after rmod_init. Delaying discovery
+// keeps sparse weapon, audio and equipment archives mergeable with stock.
+static void initialize_catalog(void){
+    scan(false);load();
+    if(count && (!install_routes() || !bind_files())){
+        detach_all();failure="装备接口冲突，衣橱已暂停。";LOG("routing failed");return;
+    }
+    install_visibility();
+    active=true;
+    LOG("active, looks=%u",count);
+}
+static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
+    (void)a;(void)u;(void)event;
+    static bool started;
+    if(!started && workbuf){started=true;initialize_catalog();}
+    if(panel_focus){
+        if(panel_id && !panel_focus(a,panel_id,0)){panel_id=0;navigate(&main_menu);}
+    }else if(menu_back())hw_close_panel_v1();
+    if(!active)return;
+    if(panel_tick && !--panel_tick){text_release();if(pending_save)config(true);}
+    if((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame%180)))config(true);
+    expression_update(dt);
+    plugin_frame((float)dt);
+    // Drop sidecars when the local hunter has left the scene.
+    if(frame-local_frame==5 && !(card_open && frame-card_frame<=2)){
+        select_files(0);
+        select_outfit(0);
+    }
+    tick_fx(dt);
+    controls();
+}
+RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name,U abi){
+    static const PanelControls panel={{sizeof panel,1},hw_close_panel_v1};
+    static const HwSelectionService selection_api={{sizeof selection_api,1},hw_query_v1};
+    if(!api || abi!=1 || !name)return NULL;
+    if(!strcmp(name,"settings.panel"))return &panel.header;
+    if(!strcmp(name,"wardrobe.selection"))return &selection_api.header;
+    return NULL;
+}
+RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
+RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
+    if(!bind_api(a))return -1;
+    base=rm.game_base(a);
+    LOG("Hunter Wardrobe 3.0.0-beta.4 / Relink v%u base=%x",a->version,base);
+    if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
+       AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
+       AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){
+        strcpy(error_text,"Unsupported GU build. Expected GU 1.4.0");return -1;
+    }
+    HMODULE exe=GetModuleHandleW(NULL);
+    pad_state=(void*)GetProcAddress(exe,"input_npad_state");
+#define RESOLVE(v,n) if(!(v=(void*)GetProcAddress(exe,n))){strcpy(error_text,"Relink missing " n);return -1;}
+    RESOLVE(register_hle,"hle_register")
+    RESOLVE(hook_get,"fnhook_get")
+    RESOLVE(hook_set,"fnhook_set")
+    RESOLVE(original_fn,"fnhook_call_original")
+    RESOLVE(dispatch_fn,"guest_call")
+#undef RESOLVE
+    int id;
+    if(rm.event_add(a,"host.frame",0,frame_cb,NULL,&id) ||
+       rm.setting_action(a,"hunter-wardrobe.open","mods","猎人换装 · 打开面板","人物、武器、随从和变身配置。更改自动保存。",show_panel,NULL)<0){
+        snprintf(error_text,sizeof error_text,"Registration: %s",rm.last_error(a));return -1;
+    }
+    workbuf=rm.guest_alloc(a,4608);
+    if(!workbuf){failure="无法分配换装缓冲区";LOG("alloc failed");return 0;}
+    memcpy(G2H(workbuf),"%s",3);
+    RmNativeForgeV1 service=(RmNativeForgeV1)GetProcAddress(exe,"rm_native_forge_v1");
+    if(service){
+        forge=service();
+        if(forge && forge->abi==1 && forge->size>=sizeof *forge && forge->stage && forge->tick && forge->stop && forge->views)
+            scan(true);
+        else forge=NULL;
+    }
+    panel_keys_start();
+    return 0;
+}
+RM_NATIVE_EXPORT void rmod_shutdown(void){
+    panel_keys_stop();
+    stop_except(0,0);
+    for(U j=0;j<module_count;j++)free(modules[j].path);
+    release_padding();
+    if(pending_save)config(true);
+    active=false;
+    text_release();
+    if(face){DeleteObject(face);face=NULL;}
+    release_vertices();
+    release_files();detach_all();
+    api=NULL;
+}
