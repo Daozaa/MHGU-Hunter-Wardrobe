@@ -6,7 +6,11 @@ static void initialize_catalog(void){
         detach_all();failure="装备接口冲突，衣橱已暂停。";LOG("routing failed");return;
     }
     install_visibility();
+    room_live=count && install_room_live();
+    LOG("housekeeper live ready=%u",room_live);
     active=true;
+    game_menu_ready=install_game_menu();
+    LOG("in-game options ready=%u",game_menu_ready);
     LOG("active, looks=%u",count);
 }
 static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
@@ -17,7 +21,11 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
         if(panel_id && !panel_focus(a,panel_id,0)){panel_id=0;navigate(&main_menu);}
     }else if(menu_back())hw_close_panel_v1();
     if(!active)return;
-    if(panel_tick && !--panel_tick){text_release();if(pending_save)config(true);}
+    if(panel_tick && !--panel_tick){
+        text_release();
+        if(game_menu_open)gm.refresh=true;
+        if(pending_save)config(true);
+    }
     if((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame%180)))config(true);
     expression_update(dt);
     plugin_frame((float)dt);
@@ -41,7 +49,7 @@ RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     if(!bind_api(a))return -1;
     base=rm.game_base(a);
-    LOG("Hunter Wardrobe 3.0.0-beta.4 / Relink v%u base=%x",a->version,base);
+    LOG("Hunter Wardrobe 3.0.0-beta.6 / Relink v%u base=%x",a->version,base);
     if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
        AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
        AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){

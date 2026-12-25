@@ -10,13 +10,6 @@ static void navigate(Opt *next){
     page=next;picking=-1;search[0]=0;folder_index=folder_len=batch=0;
     if(pending_save)config(true);
 }
-static Opt *child_page(U i){
-    static Opt *main_children[]={NULL,&party,&guns,&cat_page,&profile_page,&room_page,&settings,&reset_page};
-    if(page==&main_menu)return main_children[i];
-    if(page==&settings)return i==ABOUT?&about:&mounts;
-    if(page==&profile_page && i>=FIRST_RULE && i<FIRST_RULE+TRIGGER_COUNT)return rule_pages+i-FIRST_RULE;
-    return &main_menu;
-}
 static Opt *parent_page(void){
     if(rule_index(page)<TRIGGER_COUNT)return &profile_page;
     if(page==&mounts || page==&about)return &settings;
@@ -153,7 +146,8 @@ static void panel_contents(const RmHostApi *a,void *user){
     }
     if(config_error)label_text("未保存，请检查 data 目录权限。");
     if(page==&about){
-        label_text("猎人衣橱 3.0.0 beta 4\n%s",author);
+        label_text("猎人衣橱 3.0.0 beta 6\n%s",author);
+        label_text(game_menu_ready?"游戏内菜单已启用":"游戏内菜单不可用，请使用 F1");
         U legacy=0;
         for(U j=1;j<=count;j++)legacy+=!!with_plugin[j];
         label_text("Relink API v%u   GU 1.4.0\n外观 %u / %u   ARC %u / %u\n表情 %u   附带旧插件 %u",a->version,count,CAP,nfiles,LIMIT,nmodels,legacy);
@@ -169,15 +163,21 @@ static void panel_contents(const RmHostApi *a,void *user){
     }
     if(page==&reset_page){
         label_text("%s",reset_help);
-        if(button("否，保留当前选项",1,NULL)){reset_result=RESET_CANCELLED;navigate(&main_menu);}
-        else if(button("是，初始化所有选项",2,NULL)){reset_result=reset_all_options();parent_subject=CAP+1;navigate(&main_menu);}
+        if(button("否，保留当前选项",1,NULL)){page_action(page,0);navigate(&main_menu);}
+        else if(button("是，初始化所有选项",2,NULL)){page_action(page,1);navigate(&main_menu);}
         return;
     }
-    if(page==&room_page)label_text("切换村庄或读档后生效。");
+    if(page==&room_page){
+        U category=house.actor?room_npcs[house.npc].category:0;
+        if(house.actor)label_text("当前管家  %s",category?"艾露猫":"人物");
+        label_text("%s",room_help(category));
+    }
     if(page==&settings)label_text("按住 LB，左右换装，下切腰部，上预览。");
     for(U i=0;i<32;i++){
         Row r={0};
         if(!row(page,0,i,&r))break;
+        if(page==&settings && i>=EXPR_BLINK && i<=EXPR_VOICE &&
+           (!nmodels || (i==EXPR_STRENGTH && auto_blink)))continue;
         U value=get(page,i);
         const char *s=r.labels && value<r.label_count?r.labels[value]:"";
         char warning[900];
@@ -189,20 +189,19 @@ static void panel_contents(const RmHostApi *a,void *user){
             label_text("%s  %s",r.name,*s?s:"不可用");continue;
         }
         if(r.kind==ROW_NUMBERS){
-            U v=(U)(rm.ui_slider(a,r.name,value+1,1,100,1)+.5);
+            int v=(int)(rm.ui_slider(a,r.name,r.first+value*r.step,r.first,
+                           r.first+(r.value_count-1)*r.step,r.step)+.5);
             advance_control();
-            if(v>=1 && v<=100 && v-1!=value)choose(page,i,v-1);
+            if(v>=r.first && (U)(v-r.first)/r.step!=value)choose(page,i,(v-r.first)/r.step);
         }else if(r.kind==ROW_LABELS && r.label_count==2 && !(r.flags&ROW_LIST) &&
                 (equal(r.labels[0],"关闭") || equal(r.labels[0],"隐藏"))){
             U v=!!rm.ui_checkbox(a,r.name,value);
             advance_control();
             if(v!=value)choose(page,i,v);
         }else if(button(r.name,i,s)){
-            if(r.kind==ROW_PAGE){reset_result=RESET_IDLE;navigate(child_page(i));}
-            else if(r.kind==ROW_ACTION){
-                if(page==&profile_page && i==FX_PLAY)play_sample();
-                if(rule_index(page)<TRIGGER_COUNT && i==RULE_PLAY)play_event(rule_index(page));
-            }else picking=i;
+            if(r.kind==ROW_PAGE){reset_result=RESET_IDLE;navigate(child_page(page,i));}
+            else if(r.kind==ROW_ACTION)page_action(page,i);
+            else picking=i;
             return;
         }
     }
@@ -213,18 +212,6 @@ static void panel_contents(const RmHostApi *a,void *user){
             if(!m->bound)label_text("已读取表情，等待匹配人物模型");
             else label_text(m->blink?"支持眨眼，按 End 切换手动表情":"手动表情，按 End 切换强度");
             if(m->voice)label_text(game_play_source?"单人任务中攻击发声时触发口型":"当前版本无法读取攻击语音");
-        }
-        if(nmodels){
-            label_text("表情设置（所有支持的外观共用）");
-            bool v=rm.ui_checkbox(a,"自动眨眼",auto_blink);advance_control();
-            if(v!=auto_blink){set_auto_blink(v);config(true);}
-            if(!auto_blink){
-                int q=(int)(rm.ui_slider(a,"表情强度",strength,0,STEPS,1)+.5);
-                advance_control();
-                if(q!=strength){set_strength(q);pending_save=12;}
-            }
-            v=rm.ui_checkbox(a,"攻击发声时动嘴",voice_enabled);advance_control();
-            if(v!=voice_enabled){voice_enabled=v;config(true);}
         }
         label_text(forge?"[NRO] 只使用可信外观包。原生表情独立生效。":"[NRO] 本启动器仅支持资源和内置表情。");
         U outfit=player_look(),kind=selection.weapon_kind;
@@ -259,3 +246,4 @@ static void show_panel(const RmHostApi *a,void *user){
         LOG("panel failed: %s",rm.last_error(a));
     else if(panel_focus)panel_focus(a,panel_id,1);
 }
+

@@ -127,3 +127,4 @@ static void scan(bool staging){
     index_files();
     LOG("catalog looks=%u files=%u bytes=%u paths=%u packages=%u",count,nfiles,cursor,path_bytes,npacks);
 }
+

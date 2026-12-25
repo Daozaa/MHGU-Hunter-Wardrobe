@@ -7,24 +7,25 @@ static bool (*hook_set)(U,U);
 static void (*original_fn)(Cpu*,U),(*dispatch_fn)(Cpu*,U);
 static _Thread_local Cpu *ctx_cpu;
 static U workbuf;
-static struct { U addr,installed,previous; } bound[16];
+static struct { U addr,installed,previous; } bound[32];
 static U bound_count;
 static bool attach(U off,const char *name,GuestFn fn){
     U addr=GU(off);
     U prev=hook_get(addr);
-    if(bound_count>=16)return false;
+    if(bound_count>=sizeof bound/sizeof *bound)return false;
     if(prev)LOG("Chaining %s via %x",name,prev);
     U id=register_hle(name,fn);
     if(!id || !hook_set(addr,id)){LOG("Unable to bind %s at %x",name,addr);return false;}
     bound[bound_count++]=(typeof(*bound)){addr,id,prev};
     return true;
 }
-static void detach_all(void){
-    while(bound_count){
+static void detach_since(U first){
+    while(bound_count>first){
         U i=--bound_count;
         if(hook_get(bound[i].addr)==bound[i].installed)hook_set(bound[i].addr,bound[i].previous);
     }
 }
+static void detach_all(void){detach_since(0);}
 static U invoke_game(U addr,const U *args,U n,bool original){
     Cpu *c=ctx_cpu;
     Cpu saved=*c;
@@ -76,3 +77,4 @@ BRIDGE(0x288954,finish_swap,void,1)
 BRIDGE(0x539da4,visible_part,void,2)
 BRIDGE(0xbb0758,fx_commit,U,4)
 BRIDGE(0xc02910,play_source,void,1)
+

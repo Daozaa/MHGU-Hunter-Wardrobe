@@ -26,6 +26,31 @@ static U part_state(U actor, U slot) {
     return part ? AT(part + 0x1378) : PART_READY;
 }
 #include "first_pose.inc"
+// Binding a new body marks every motion layer for a joint-track rebuild
+// (939da4). GU's rebuild also zeroes the previous root samples (951574).
+// On an unchanged action that replays all travel since the loop started.
+// Rebuild once, retaining only the root tracks of continuing layers.
+enum { MOTION_STRIDE=0x140, MOTION_LAYERS=8 };
+static bool motion_supported;
+static void continue_motion(U a) {
+    U count=AT(a+0x4a4);
+    if (!motion_supported || !count || count>MOTION_LAYERS ||
+        !AT(a+0xf0) || !AT(a+0x494) || !AT(a+0xf00)) return;
+    U keep=0;
+    Byte samples[MOTION_LAYERS][0x60];
+    for(U i=0;i<count;i++){
+        U p=a+i*MOTION_STRIDE;
+        if(!AT(p+0x5e0))return;
+        if((BYTE(p+0x4b6)&2) && LD16(p+0x4b4)!=0xffff){
+            keep|=1u<<i;
+            cp(samples[i],G2H(p+0x530),sizeof samples[i]);
+        }
+    }
+    if(!keep)return;
+    CALL(GU(0x95123c),a);
+    for(U i=0;i<count;i++)if(keep&(1u<<i))
+        cp(G2H(a+i*MOTION_STRIDE+0x530),samples[i],sizeof samples[i]);
+}
 static void begin_swap(U a, U m, U dirty, bool hidden) {
     if (dirty & 62) poses[m].owner = 0;
     if (!advance_parts || !request_extra || AT(AT(a)+0x14c) != GU(0x27b410) ||
@@ -103,6 +128,7 @@ static void finish_swap(U a) {
         }
         if (done) {
             finish_actor(a);
+            if ((changed & 1) && job != &swaps[4] && AT(a+0x13d0)==3) continue_motion(a);
             U armor = changed & BODY_SLOTS & ~1u; // slot zero is the animated hunter
             if (pose_supported && armor && AT(a + 0x13d0) == 3 && (AT(a + 0x2500) & ACTOR_READY))
                 poses[job-swaps] = (InitialPose){a,frame,armor};

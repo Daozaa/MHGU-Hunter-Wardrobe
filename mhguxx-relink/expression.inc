@@ -383,7 +383,7 @@ static void expression_update(float elapsed) {
     if (!ready)
         return;
     char key[32];
-    if (current_expression() && rm.input_key_pressed(api,key, sizeof(key)) && key[0] == 'E' && key[1] == 'n' && key[2] == 'd' &&
+    if (!game_menu_open && current_expression() && rm.input_key_pressed(api,key, sizeof(key)) && key[0] == 'E' && key[1] == 'n' && key[2] == 'd' &&
         !key[3]) {
 #if AUTO_BLINK_DEFAULT
         if (auto_blink)

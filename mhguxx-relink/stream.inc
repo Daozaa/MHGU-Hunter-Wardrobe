@@ -85,3 +85,4 @@ RM_NATIVE_EXPORT int hw_asset_read_v1(U id,const char *rel,void *dst,U capacity)
     int result=n>0 && n<=32u*1024*1024 && (!dst || (capacity==n && igImFileRead(dst,n,1,h)))?(int)n:-1;
     close_game(h);return result;
 }
+

@@ -178,7 +178,7 @@ static void config(bool write) {
         while (n < CAP) selected_record.hidden[n++] = 0;
         config_error=!record_commit(choice_files,&selected_record.header,&scratch_record.header,
                                     sizeof(selected_record),HWC5);
-
+        
         LOG("choices saved=%u revision=%u", !config_error,selected_record.header.serial);
         return;
     }
@@ -194,7 +194,7 @@ static void config(bool write) {
             valid = record_load(choice_files,&selected_record.header,&scratch_record.header,HWC3_SIZE,HWC3);
             if (valid) version = 3;
         }
-
+        
         choices_loaded=true;
         // Keep a change made while the user directory was still mounting.
         // Only recover the generation number in that case.
@@ -229,7 +229,7 @@ static enum ResetResult reset_all_options(void) {
                                sizeof(selected_record), HWC5);
     bool mirrored = saved && record_commit(choice_files, &selected_record.header, &scratch_record.header,
                                             sizeof(selected_record), HWC5);
-
+    
     LOG("reset saved=%u backup=%u revision=%u", saved, mirrored, selected_record.header.serial);
     if (!saved) return RESET_FAILED;
 

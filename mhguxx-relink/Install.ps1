@@ -66,4 +66,6 @@ if ($after -ne $before) {
     } else {[IO.File]::Move($temp,$list)}
 }
 Write-Host "Hunter Wardrobe installed at $dest"
-Write-Host 'F1 > Mods > Hunter Wardrobe. Disable any old Hunter Wardrobe NROs before playing.'
+Write-Host 'In game: + > Options > Mod Options > Hunter Wardrobe. Also available in F1 > Mods.'
+Write-Host 'Disable any old Hunter Wardrobe NROs before playing.'
+

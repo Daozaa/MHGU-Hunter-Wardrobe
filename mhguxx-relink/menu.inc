@@ -2,7 +2,8 @@ static Opt main_menu, party, guns, settings, mounts, cat_page, profile_page, roo
 static Opt rule_pages[TRIGGER_COUNT], reset_page;
 enum { RESET_ROW = 7, MAIN_COUNT };
 enum { SHOW_WST, WAIST_KEY, SHORTCUT, PREVIEW_KEY,
-       WEAPON_MOUNT, HIDE_SHEATHED, OUTFIT_PLUGIN, WEAPON_PLUGIN, ABOUT, SETTING_COUNT };
+       WEAPON_MOUNT, HIDE_SHEATHED, OUTFIT_PLUGIN, WEAPON_PLUGIN, EXPR_BLINK, EXPR_STRENGTH,
+       EXPR_VOICE, ABOUT, SETTING_COUNT };
 static char const *labels[CATEGORIES][CAP + 1];
 static U ids[CATEGORIES][CAP + 1], rows[CATEGORIES];
 static const char *weapon_names[] = {"大剑", "片手剑", "大锤", "长枪", "重弩",   "轻弩",   "太刀",
@@ -25,7 +26,7 @@ static void mount_config(U *data, bool write) {
 static const char *mount_labels[] = {"跟随外观", "跟随装备", "挂点 0", "挂点 1", "挂点 2", "挂点 3",
         "挂点 4", "挂点 5", "挂点 6", "挂点 7", "挂点 8", "挂点 9", "挂点 10", "挂点 11", "挂点 12", "挂点 13", "挂点 14"};
 static U panel_tick;
-static bool shown(void){ return panel_tick!=0; }
+static bool shown(void){ return game_menu_open || panel_tick!=0; }
 #include "config.inc"
 static enum ResetResult reset_result;
 static const char reset_name[] = "初始化所有选项";
@@ -67,6 +68,19 @@ static const char *title(void *c, U lang) {
         return "武器挂点";
     return c == &party ? "联机队友外观" : c == &guns ? "武器外观" : "猎人衣橱";
 }
+static const char *room_help(U category) {
+    if (!room_live) return "兼容模式。切换村庄或重新读档后生效，不启用管家物理。";
+    if (!house.actor) return "进入自宅后生效。在家中确认即可切换，首项恢复原版。";
+    if (room_npcs[house.npc].category != category) return "已为另一类管家预留设置。与管家对话可更换管家。";
+    if (room_status == HOME_WAIT) return "正在加载新外观，完成后自动切换。";
+    if (room_status == HOME_FAILED) return "外观加载失败。请改选其他外观或恢复原版。";
+    if (room_status == HOME_READY) {
+        static char info[128];
+        snprintf(info,sizeof info,"已应用  CTC %u  CCL %u   首项恢复原版。",room_groups,room_capsules);
+        return info;
+    }
+    return "当前为原版。在家中确认即可切换。";
+}
 static bool row(void *c, U lang, U i, Row *r) {
     if (!active) {
         *r = (Row){"衣橱未启动", failure, 0, 0, ROW_ACTION, .flags = ROW_DISABLED};
@@ -78,24 +92,20 @@ static bool row(void *c, U lang, U i, Row *r) {
     static const char *visible[] = {"隐藏", "显示"};
     if (c == &reset_page) {
         if (i > 1) return false;
-        if (true) {
-            *r = (Row){i ? "是" : "否", i ? reset_help : "保留当前选项。按 B 也可返回。", 0, 0, ROW_ACTION};
-        } else {
-            *r = (Row){i ? "按 B 返回" : reset_message(reset_result), "按 B 返回猎人衣橱。",
-                       0, 0, ROW_ACTION, .flags = ROW_DISABLED};
-        }
+        *r = (Row){i ? "是" : "否", i ? reset_help : "保留当前选项。按 B 也可返回。", 0, 0, ROW_ACTION};
         return true;
     }
     if (c == &room_page) {
         if (i > 2) return false;
         if (i == 2) {
-            *r = (Row){"管家腰部","仅适用于主件和腰部共用骨架与贴图的拆分外观。重新加载村庄后生效。",visible,2,
+            *r = (Row){"管家腰部",room_live ? "仅适用于人物管家。主件与腰件需共用骨架、材质和贴图。" :
+                        "兼容模式。切换村庄或重新读档后生效。",visible,2,
                        .flags=looks[attendants[0]].part[WAIST] ? 0 : ROW_DISABLED};
             return true;
         }
         U kind = i ? PALICO : 0;
         *r = (Row){i ? "艾露猫管家" : "人物管家",
-                   rows[kind] ? "从已安装外观中选择。切换村庄或重新读档后生效。首项恢复原版。" :
+                   rows[kind] ? room_help(i) :
                    i ? "请先安装随从猫外观。" : "请先安装人物外观。",
                    rows[kind] ? labels[kind] : none, rows[kind]+1,
                    rows[kind] ? ROW_LABELS : ROW_ACTION,
@@ -107,7 +117,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.0.0 β4",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v3.0.0 β6",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -122,6 +132,14 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (c == &settings) {
         if (i == ABOUT)
             *r = (Row){"关于",author,0,0,ROW_PAGE};
+        else if (i == EXPR_BLINK || i == EXPR_VOICE)
+            *r = (Row){i == EXPR_BLINK ? "自动眨眼" : "攻击发声时动嘴",
+                       !nmodels ? "未安装支持表情的外观。" : i == EXPR_BLINK ?
+                       "关闭后可手动调整表情强度。" : "需要支持口型的外观，仅在单人任务生效。",
+                       enabled,2,.flags=nmodels ? 0 : ROW_DISABLED};
+        else if (i == EXPR_STRENGTH)
+            *r = (Row){"表情强度","关闭自动眨眼后可调。所有支持表情的外观共用。",
+                       NULL,0,ROW_NUMBERS,STEPS+1,0,1,NULL,ROW_NO_WRAP | ((!nmodels || auto_blink) ? ROW_DISABLED : 0)};
         else if (i == OUTFIT_PLUGIN || i == WEAPON_PLUGIN)
             *r = (Row){i==OUTFIT_PLUGIN?"人物外观插件 (NRO)":"武器外观插件 (NRO)",
                        "仅对当前外观运行兼容的插件。",enabled,2,.flags=forge?0:ROW_DISABLED};
@@ -184,6 +202,9 @@ static U get(void *c, U i) {
     if (event < TRIGGER_COUNT) return rule_value(event, i);
     if (c == &settings && i == OUTFIT_PLUGIN) return forge && run_outfit_plugins;
     if (c == &settings && i == WEAPON_PLUGIN) return forge && run_plugins;
+    if (c == &settings && i == EXPR_BLINK) return auto_blink;
+    if (c == &settings && i == EXPR_VOICE) return voice_enabled;
+    if (c == &settings && i == EXPR_STRENGTH) return auto_blink ? 0 : __atomic_load_n(&strength,__ATOMIC_RELAXED);
     if (c == &settings && i == SHOW_WST) return !current_waist_hidden();
     if (c == &settings && i == WAIST_KEY) return waist_keys;
     if (c == &settings && i == PREVIEW_KEY) return preview_keys;
@@ -225,6 +246,10 @@ static void choose(void *c, U i, U v) {
     if (c == &main_menu && i)
         return;
     if (c == &settings) {
+        if (i == EXPR_STRENGTH) {
+            if (nmodels && !auto_blink && v <= STEPS) { set_strength(v); pending_save=12; }
+            return;
+        }
         if (i >= SETTING_COUNT || i == WEAPON_MOUNT || i == ABOUT || v > 1)
             return;
         if (i == SHOW_WST) {
@@ -239,7 +264,11 @@ static void choose(void *c, U i, U v) {
                 return;
             __atomic_store_n(&hide_sheathed, v, __ATOMIC_RELAXED);
             LOG("hide sheathed=%u", v);
-        } else if (i == OUTFIT_PLUGIN && forge)
+        } else if (i == EXPR_BLINK && nmodels)
+            set_auto_blink(v);
+        else if (i == EXPR_VOICE && nmodels)
+            voice_enabled=v;
+        else if (i == OUTFIT_PLUGIN && forge)
             run_outfit_plugins = v;
         else if (i == WEAPON_PLUGIN && forge)
             run_plugins = v;
@@ -265,6 +294,20 @@ static void choose(void *c, U i, U v) {
         LOG("choose type=%u row=%u value=%u", k, i, v);
     }
     config(true);
+}
+static Opt *child_page(Opt *from,U i){
+    static Opt *main_children[MAIN_COUNT]={NULL,&party,&guns,&cat_page,&profile_page,&room_page,&settings,&reset_page};
+    if(from==&main_menu && i<MAIN_COUNT)return main_children[i];
+    if(from==&settings)return i==ABOUT?&about:i==WEAPON_MOUNT?&mounts:NULL;
+    if(from==&profile_page && i>=FIRST_RULE && i<FIRST_RULE+TRIGGER_COUNT)return &rule_pages[i-FIRST_RULE];
+    return NULL;
+}
+static void page_action(Opt *from,U i){
+    if(from==&reset_page && i<2){
+        reset_result=i?reset_all_options():RESET_CANCELLED;
+        if(i)parent_subject=CAP+1;
+    }else if(from==&profile_page && i==FX_PLAY)play_sample();
+    else if(rule_index(from)<TRIGGER_COUNT && i==RULE_PLAY)play_event(rule_index(from));
 }
 static U card_directions(void) {
     if (!rows[0] || !preview_actor || frame - preview_frame > 2 || shown()) return 0;

@@ -150,3 +150,4 @@ static U igImFileRead(void *to,U size,U n,U h){
     memcpy(to,(Byte*)s->rom+s->pos,size*n);s->pos+=size*n;return n;
 }
 #define igImFileClose close_game
+

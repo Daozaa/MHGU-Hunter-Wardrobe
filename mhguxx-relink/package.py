@@ -8,7 +8,7 @@ p.add_argument("--build",type=Path,default=src/"out")
 p.add_argument("--dist",type=Path,default=src/"dist")
 args=p.parse_args()
 args.dist.mkdir(parents=True,exist_ok=True)
-release="MHGUXX_Hunter_Wardrobe_v3.0.0-beta.4_Relink_Win64"
+release="MHGUXX_Hunter_Wardrobe_v3.0.0-beta.6_Relink_Win64"
 plugin=Path("runtime_mods/hunter-wardrobe")
 common=['README.md','LICENSE','Install.ps1','Install.cmd','API-LICENSE.txt']
 dll=args.build/plugin/'hunter_wardrobe.dll'
@@ -32,3 +32,4 @@ for suffix in ['', '_source']:
         assert len(z.namelist())==len(set(z.namelist()))
         assert not any('/data/' in f or f.endswith(('.nro','enabled.txt')) for f in z.namelist())
     print(path,path.stat().st_size,hashlib.sha256(path.read_bytes()).hexdigest())
+

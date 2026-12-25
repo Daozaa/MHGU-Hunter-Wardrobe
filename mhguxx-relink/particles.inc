@@ -166,3 +166,4 @@ static void draw_world_fx(U manager,U ctx,U r) {
     if (cloth) silk(b,fx.origin,fx.age,scale);
     else air_burst(b,fx.origin,fx.age*.87f,scale);
 }
+

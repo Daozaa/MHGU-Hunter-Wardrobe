@@ -324,6 +324,10 @@ static U virtual_open(U *out, const char *s, int mode) {
 }
 static U virtual_kind(U *out, const char *s) {
     Archive *a = file_by_path(s);
+    if (!a && room_live) {
+        U f=variant_file(s);
+        if (f) a=&arcs[f];
+    }
     const char *alt = a ? 0 : companion(s);
     if (alt && !kind_game(out, alt))
         return 0;
@@ -378,7 +382,9 @@ static U virtual_read(U *got, U h, uint64_t off, void *buf, U n) {
                         break;
                     }
             }
-            if (!src || !read_at(src, (s->file & ~FROM_BASE) + q, out, z))
+            else if (s->file & ROOM_SECOND_SOURCE)
+                src = room_secondary_file(a);
+            if (!src || !read_at(src, (s->file & ~(FROM_BASE | ROOM_SECOND_SOURCE)) + q, out, z))
                 return 0x202;
         }
         pos += z;

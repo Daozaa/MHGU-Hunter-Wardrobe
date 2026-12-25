@@ -1,6 +1,6 @@
 # MHGU 猎人衣橱 2.2.1
 
-**Windows MHGUXX-Relink 版** · [下载 v3.0.0-beta.4 预发布版](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v3.0.0-beta.4) · [安装说明和源码](mhguxx-relink/README.md)
+**Windows MHGUXX-Relink 版** · [下载 v3.0.0-beta.6 预发布版](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v3.0.0-beta.6) · [安装说明和源码](mhguxx-relink/README.md)
 
 BY_Daze/岛子乐
 

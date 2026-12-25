@@ -15,3 +15,4 @@ shutil.copyfile(src/"mod.ini",mod/"mod.ini")
 (mod/"mods").mkdir(exist_ok=True)
 (out/"enabled.txt").write_text("hunter-wardrobe\n",encoding="ascii")
 print(mod)
+

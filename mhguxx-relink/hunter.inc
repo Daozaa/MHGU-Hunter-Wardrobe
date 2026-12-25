@@ -148,10 +148,12 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     return ticket(actor, ticket_no, kind, slot, number);
 }
 static U route_path(U mgr, U out, U kind, U slot, U number) {
-    U q = number - 0x48570000u;
+    bool variant = room_live && kind == 44 && (number >> 16) == 0x4852;
+    U q = number - (variant ? 0x48520000u : 0x48570000u);
     if (!q || q > nfiles || (kind != 42 && kind != 44 && kind != 34 && kind != 47))
         return path_builder(mgr, out, kind, slot, number);
     char name[] = "arc\\hw\\000";
+    if (variant) name[5]='r';
     digits(name + 7, q);
     memcpy(G2H(workbuf+16),name,sizeof name);
     CALL(GU(0x7c8ce0),out,workbuf,workbuf+16);
@@ -381,6 +383,9 @@ static void visible_part(U part, U context) {
     draw_part(part, context);
 }
 static void install_visibility(void) {
+    motion_supported = AT(GU(0x93a0a4))==0xe3800002 && AT(GU(0x95123c))==0xe92d4ff0 &&
+                       AT(GU(0x951250))==0xe59944a4 && AT(GU(0x951578))==0xe58b1580;
+    LOG("motion continuity ready=%u",motion_supported);
     if (AT(GU(0x303c0c)) == 0xea08d864 && AT(GU(0x539da4)) == 0xe92d4830)
         LINK(0x539da4, visible_part, draw_part);
     pose_supported = draw_part && advance_parts && request_extra && pose_build();
