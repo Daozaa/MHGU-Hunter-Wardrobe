@@ -148,7 +148,7 @@ static void hw_f1_push_subview(const char *first_row_id) {
 
 static void hw_f1_flush_sync(void) {
     if (pending_save) config(true);
-    if (game_menu_open) gm.refresh = true;
+    hw_game_menu_refresh();
 }
 
 static void hw_f1_navigate(Opt *next) {
@@ -316,7 +316,7 @@ static void hw_f1_emit_rows(RmUiEmit emit, void *ctx) {
         hw_f1_emit(emit, ctx, "hw.ab.ver", "版本", "猎人换装 3.0.0 beta 6", author, RM_UI_ACTION, 0);
         hw_f1_emit(emit, ctx, "hw.ab.menu", "菜单状态",
                    game_menu_ready ? "原生菜单 + F1 子菜单" : "F1 原生子菜单",
-                   game_menu_ready ? "游戏原生菜单与 F1 子菜单均已就绪。" : "游戏原生菜单不可用，请使用 F1 原生子菜单。",
+                   game_menu_ready ? game_menu_backend : "游戏原生菜单不可用，请使用 F1 原生子菜单。",
                    RM_UI_ACTION, 0);
         hw_f1_emit(emit, ctx, "hw.ab.weap", "隐藏武器引擎",
                    update_parts_orig ? "双层 (updateParts + 0x800)" : (draw_part ? "回退 (visible_part)" : "不可用"),

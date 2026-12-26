@@ -76,6 +76,7 @@ enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
 static bool with_plugin[CAP + 1];
 static bool game_menu_open, game_menu_ready, f1_menu_browsing;
+static char game_menu_backend[48];
 #include "bridge.inc"
 #include "files.inc"
 #include "expression.inc"

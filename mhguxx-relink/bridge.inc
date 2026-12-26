@@ -78,4 +78,6 @@ BRIDGE(0x539da4,visible_part,void,2)
 BRIDGE(0xbb0758,fx_commit,U,4)
 BRIDGE(0xc02910,play_source,void,1)
 BRIDGE(0x27bdd8,update_parts,U,2)
+BRIDGE(0x5e635c,hw_opt_redraw,void,1)
+BRIDGE(0x5e7000,hw_opt_forgame,void,1)
 

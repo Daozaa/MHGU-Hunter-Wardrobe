@@ -9,8 +9,8 @@ static void initialize_catalog(void){
     room_live=count && install_room_live();
     LOG("housekeeper live ready=%u",room_live);
     active=true;
-    game_menu_ready=install_game_menu();
-    LOG("in-game options ready=%u",game_menu_ready);
+    LOG("in-game options ready=%u backend=%s",game_menu_ready,game_menu_ready?game_menu_backend:"none");
+    hw_gm_sync_catalog_labels();
     LOG("active, looks=%u",count);
 }
 static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
@@ -26,8 +26,15 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     if(!active)return;
     if(panel_tick && !--panel_tick){
         text_release();
-        if(game_menu_open)gm.refresh=true;
+        hw_game_menu_refresh();
         if(pending_save)config(true);
+    }
+    if(game_menu_open){
+        static U prev_rs,prev_rg,prev_rc;
+        if(prev_rs!=room_status || prev_rg!=room_groups || prev_rc!=room_capsules){
+            prev_rs=room_status;prev_rg=room_groups;prev_rc=room_capsules;
+            hw_game_menu_refresh();
+        }
     }
     if((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame%180)))config(true);
     expression_update(dt);
@@ -84,10 +91,12 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
         else forge=NULL;
     }
     panel_keys_start();
+    install_game_menu();
     return 0;
 }
 RM_NATIVE_EXPORT void rmod_shutdown(void){
     hw_f1_shutdown();
+    hw_game_menu_shutdown();
     hide_weapon_shutdown();
     panel_keys_stop();
     stop_except(0,0);
