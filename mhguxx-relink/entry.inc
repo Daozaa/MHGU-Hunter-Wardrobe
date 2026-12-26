@@ -16,7 +16,10 @@ static void initialize_catalog(void){
 static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     (void)a;(void)u;(void)event;
     static bool started;
+    static U host_frames;
+    host_frames++;
     if(!started && workbuf){started=true;initialize_catalog();}
+    if(host_frames==2)hw_f1_late_init();
     if(panel_focus){
         if(panel_id && !panel_focus(a,panel_id,0)){panel_id=0;navigate(&main_menu);}
     }else if(menu_back())hw_close_panel_v1();
@@ -35,6 +38,7 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
         select_outfit(0);
     }
     tick_fx(dt);
+    hide_weapon_frame_tick();
     controls();
 }
 RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name,U abi){
@@ -83,6 +87,8 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     return 0;
 }
 RM_NATIVE_EXPORT void rmod_shutdown(void){
+    hw_f1_shutdown();
+    hide_weapon_shutdown();
     panel_keys_stop();
     stop_except(0,0);
     for(U j=0;j<module_count;j++)free(modules[j].path);

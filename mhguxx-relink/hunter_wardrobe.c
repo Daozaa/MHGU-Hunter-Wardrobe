@@ -75,7 +75,7 @@ static bool waist_hidden[CAP + 1];
 enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
 static bool with_plugin[CAP + 1];
-static bool game_menu_open, game_menu_ready;
+static bool game_menu_open, game_menu_ready, f1_menu_browsing;
 #include "bridge.inc"
 #include "files.inc"
 #include "expression.inc"
@@ -99,4 +99,5 @@ static const char *failure="游戏数据不匹配";
 #include "panel_keys.inc"
 #include "panel.inc"
 #include "game_menu.inc"
+#include "f1_menu.inc"
 #include "entry.inc"
