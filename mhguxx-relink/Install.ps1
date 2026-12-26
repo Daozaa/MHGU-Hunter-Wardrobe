@@ -32,7 +32,9 @@ if ($before -cnotmatch '(?m)^[ \t]*hunter-wardrobe[ \t]*(?:[#;].*)?\r?$') {
 }
 [IO.Directory]::CreateDirectory((Join-Path $dest 'mods')) | Out-Null
 if ((Resolve-Path -LiteralPath $src).Path -ne (Resolve-Path -LiteralPath $dest).Path) {
-    foreach ($rel in 'mod.ini','hunter_wardrobe.dll') {
+    $files = @('mod.ini','hunter_wardrobe.dll')
+    if (Test-Path -LiteralPath (Join-Path $src 'libhunter_wardrobe.so') -PathType Leaf) { $files += 'libhunter_wardrobe.so' }
+    foreach ($rel in $files) {
         $to = Join-Path $dest $rel
         if (Test-Path -LiteralPath $to) {
             Copy-Item -LiteralPath $to -Destination ($to+'.'+[DateTime]::UtcNow.Ticks+'.bak')

@@ -104,7 +104,7 @@ static bool scan_outfit(const char *dir) {
             while (count < CAP && !read_dir(&num, entry + 1, subdir, 1) && num == 1) {
                 entry[1].name[769] = 0;
                 if (entry[1].kind && strlen(entry[1].name)>4 &&
-                    !_stricmp(entry[1].name+strlen(entry[1].name)-4,".arc") &&
+                    !strcasecmp(entry[1].name+strlen(entry[1].name)-4,".arc") &&
                     !(w == 13 && (entry[1].name[0] == 'g'||entry[1].name[0]=='G'))) {
                     path[end] = 0;
                     if (append(path, 360, entry[1].name))

@@ -5,28 +5,48 @@ typedef struct { Child *items; U n,pos; } Listing;
 static int by_name(const void *a,const void *b){
     return strcmp(((const Child*)a)->name,((const Child*)b)->name);
 }
+static bool add_child(Listing *list,U *capacity,char *name,bool folder){
+    if(!name)return false;
+    if(list->n==*capacity){
+        U next=*capacity?*capacity*2:16;
+        Child *items=realloc(list->items,next*sizeof *items);
+        if(!items){free(name);return false;}
+        *capacity=next;list->items=items;
+    }
+    list->items[list->n++]=(Child){name,folder};
+    return true;
+}
 static Listing children(const char *path){
     Listing list={0};
-    wchar_t *p=full_path(path,"*");
-    if(!p)return list;
-    WIN32_FIND_DATAW d;
-    HANDLE h=FindFirstFileW(p,&d);
-    free(p);
-    if(h==INVALID_HANDLE_VALUE)return list;
     U capacity=0;
+#ifdef _WIN32
+    wchar_t *pattern=full_path(path,"*");
+    if(!pattern)return list;
+    WIN32_FIND_DATAW d;
+    HANDLE h=FindFirstFileW(pattern,&d);
+    free(pattern);
+    if(h==INVALID_HANDLE_VALUE)return list;
     do{
         if(!wcscmp(d.cFileName,L".") || !wcscmp(d.cFileName,L"..") ||
            (d.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT))continue;
-        if(list.n==capacity){
-            capacity=capacity?capacity*2:16;
-            Child *tmp=realloc(list.items,capacity*sizeof *tmp);
-            if(!tmp)break;
-            list.items=tmp;
-        }
-        char *name=narrow(d.cFileName,CP_UTF8);
-        if(name)list.items[list.n++]=(Child){name,!!(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)};
+        if(!add_child(&list,&capacity,narrow(d.cFileName,CP_UTF8),
+                      !!(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)))break;
     }while(FindNextFileW(h,&d));
     FindClose(h);
+#else
+    DIR *dir=opendir(path);
+    if(!dir)return list;
+    struct dirent *entry;
+    while((entry=readdir(dir))!=NULL){
+        const char *name=entry->d_name;
+        if(!strcmp(name,".") || !strcmp(name,".."))continue;
+        struct stat info;
+        if(fstatat(dirfd(dir),name,&info,AT_SYMLINK_NOFOLLOW))continue;
+        if(!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))continue;
+        if(!add_child(&list,&capacity,strdup(name),S_ISDIR(info.st_mode)))break;
+    }
+    closedir(dir);
+#endif
     if(list.n>1)qsort(list.items,list.n,sizeof(Child),by_name);
     return list;
 }
@@ -36,9 +56,8 @@ static void release_list(Listing list){
 }
 static Listing dirs[128];
 static U open_dir(U *out,char *path,U flags){
-    (void)flags;U i=pack_index(path);
-    if(!i)return 1;
-    char *real=concat(packs[i].path,path+strlen(ROOT)+4);
+    (void)flags;
+    char *real=package_path(path);
     if(!real)return 1;
     Listing ls=children(real);free(real);
     if(!ls.n){release_list(ls);return 1;}
@@ -62,12 +81,14 @@ static void legacy_id(U ix,const char *relative,const char *rel,U slot){
     char *s=concat(ROOT,relative);
     if(!s)return;
     old_keys[ix][slot]=crc(s)^crc(rel);
+#ifdef _WIN32
     wchar_t *u=wide(s,CP_UTF8);
     if(u){
         char *gb=narrow(u,936);
         if(gb){old_keys[ix][slot+1]=crc(gb)^crc(rel);free(gb);}
         free(u);
     }
+#endif
     free(s);
 }
 static bool legacy_match(U ix,U key){
@@ -104,16 +125,17 @@ static void identify(U ix,const char *dir,const char *rel){
     char *folder=concat(p.category,*p.category?"/":"");
     char *at=folder?concat(folder,p.leaf):NULL;
     char *leaf=at?concat(at,"/name.txt"):NULL;
-    wchar_t *name=leaf?full_path(library_path,leaf):NULL;
+    char *name=leaf?concat(library_path,leaf):NULL;
     free(folder);free(at);free(leaf);
     if(!name)return;
-    FILE *f=_wfopen(name,L"rb");free(name);
+    FILE *f=open_host_file(name);free(name);
     if(!f)return;
     char txt[1024]={0};
     if(fgets(txt,sizeof txt,f)){
         txt[strcspn(txt,"\r\n")]=0;
         const char *v=txt+(prefix(txt,"\xef\xbb\xbf")?3:0);
         if(*v){
+#ifdef _WIN32
             wchar_t *u=wide(v,CP_UTF8);
             if(!u)u=wide(v,936);
             if(u){
@@ -121,6 +143,9 @@ static void identify(U ix,const char *dir,const char *rel){
                 if(s){short_name(l->name,s,768);free(s);}
                 free(u);
             }
+#else
+            short_name(l->name,v,768);
+#endif
         }
     }
     fclose(f);

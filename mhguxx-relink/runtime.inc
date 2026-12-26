@@ -1,13 +1,12 @@
-// MHGUXX-Relink, Windows x64. Keep host pointers out of the game's 32-bit structs.
+// MHGUXX-Relink, 64-bit native hosts. Keep host pointers out of the game's 32-bit structs.
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include "host/mod_native.h"
 #include "host/cpu.h"
+#include "host/platform.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 #include <stdbool.h>
 static const RmHostApi *api;
 static RmHostApi rm;

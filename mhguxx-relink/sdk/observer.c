@@ -5,15 +5,16 @@ static void observe(const RmHostApi *a,void *u,const char *name,double dt){
     (void)a;(void)u;(void)name;(void)dt;
     static HwSelectionV1 previous;
     static int seen;
-    RmNativeQueryInterfaceFn find=(void*)GetProcAddress(GetModuleHandleW(NULL),"rm_native_query_interface");
+    RmNativeQueryInterfaceFn find=(void*)host_symbol("rm_native_query_interface");
     HwQueryV1 query=NULL;
     if(find){
         RmInterfaceQuery q={sizeof q,1,"hunter-wardrobe","wardrobe.selection",1,sizeof(HwSelectionService)};
         const HwSelectionService *service=(const HwSelectionService*)find(&q);
         if(service)query=service->query;
     }else{
-        HMODULE mod=GetModuleHandleA("hunter_wardrobe.dll");
-        if(mod)query=(HwQueryV1)GetProcAddress(mod,"hw_query_v1");
+#ifdef _WIN32
+        query=(HwQueryV1)loaded_symbol("hunter_wardrobe.dll","hw_query_v1");
+#endif
     }
     HwSelectionV1 s={0};
     if(!query || query(&s,sizeof s)!=1 || s.abi!=1 || s.size!=sizeof s){

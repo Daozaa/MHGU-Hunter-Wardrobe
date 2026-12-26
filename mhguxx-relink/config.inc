@@ -29,8 +29,9 @@ static OutfitRecord selected_record, scratch_record;
 // Retire the old screen fade (3). Keep the on-disk OFF value 4 in HWC5.
 static U read_style(U v) { return v >= 3 ? FX_OFF : v; }
 static U write_style(U v) { return v == FX_OFF ? 4 : v; }
-static U saved_hotkeys(U waist, U preview, U effect) {
-    return waist | (preview << 1) | ((write_style(effect) - 1) << 2) | 16u;
+static U saved_hotkeys(U waist, U preview, U effect, U hide_mode) {
+    return waist | (preview << 1) | ((write_style(effect) - 1) << 2) | 16u |
+           ((hide_mode == HIDE_WEAP_ALWAYS ? 1u : 0u) << 5);
 }
 static void save_profiles(void) {
     U n = 0;
@@ -116,7 +117,9 @@ static void apply_choices(U *data, U version) {
         keys = data[1] & 1;
         run_plugins = !(data[1] & 2);
         run_outfit_plugins = !(data[1] & 4);
-        __atomic_store_n(&hide_sheathed, (data[1] >> 3) & 1, __ATOMIC_RELAXED);
+        U hw_hide = (data[1] >> 3) & 1u;
+        if (version == 5 && (selected_record.hotkeys & 32u)) hw_hide = HIDE_WEAP_ALWAYS;
+        __atomic_store_n(&hide_sheathed, hw_hide, __ATOMIC_RELAXED);
         mount_config(data, false);
         for (U i = 0; i < 19; i++) {
             if (i == 9) continue; // w05 is reserved for mount settings.
@@ -146,8 +149,9 @@ static bool choices_loaded;
 static U pending_save;
 static void config(bool write) {
     // Preserve both plugin switches, including on resource-only hosts.
+    U hw_mode = __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
     U data[21] = {0x32435748, keys | (!run_plugins << 1) | (!run_outfit_plugins << 2) |
-                               (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) << 3)};
+                               ((hw_mode == HIDE_WEAP_SHEATHED ? 1u : 0u) << 3)};
     U version = 0;
     bool valid = false;
     if (write) {
@@ -164,7 +168,7 @@ static void config(bool write) {
         // Save manual strength only. The animated blink value changes each frame.
         U manual = auto_blink ? 0 : __atomic_load_n(&strength,__ATOMIC_RELAXED);
         selected_record.expression = (!auto_blink) | (!voice_enabled << 1) | (manual << 2);
-        selected_record.hotkeys = saved_hotkeys(waist_keys, preview_keys, default_effect);
+        selected_record.hotkeys = saved_hotkeys(waist_keys, preview_keys, default_effect, hw_mode);
         for (U j=0; j<CAT_SLOTS; ++j) selected_record.cat_id[j] = looks[cats[j]].id;
         // The HWC4 Valor fields have been unused since HWC5. Never
         // interpret an imported HWC4 Valor target as a room costume.
@@ -224,7 +228,7 @@ static enum ResetResult reset_all_options(void) {
         bytes[i] = 0;
     selected_record.data[0] = 0x32435748;
     selected_record.data[1] = 1; // enable outfit shortcuts
-    selected_record.hotkeys = saved_hotkeys(1, 1, FX_OFF);
+    selected_record.hotkeys = saved_hotkeys(1, 1, FX_OFF, HIDE_WEAP_OFF);
     bool saved = record_commit(choice_files, &selected_record.header, &scratch_record.header,
                                sizeof(selected_record), HWC5);
     bool mirrored = saved && record_commit(choice_files, &selected_record.header, &scratch_record.header,

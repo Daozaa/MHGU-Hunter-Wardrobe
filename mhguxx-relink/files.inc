@@ -12,54 +12,7 @@ typedef struct {
 static Package packs[CAP+1];
 static U npacks;
 static const char *library_path;
-static wchar_t *wide(const char *src,U encoding){
-    int n=MultiByteToWideChar(encoding,MB_ERR_INVALID_CHARS,src,-1,NULL,0);
-    if(!n || n>32760)return NULL;
-    wchar_t *v=malloc(n*sizeof *v);
-    if(v)MultiByteToWideChar(encoding,MB_ERR_INVALID_CHARS,src,-1,v,n);
-    return v;
-}
-static char *narrow(const wchar_t *src,U encoding){
-    BOOL bad=0,*flag=encoding==CP_UTF8?NULL:&bad;
-    int n=WideCharToMultiByte(encoding,0,src,-1,NULL,0,NULL,flag);
-    if(!n || bad)return NULL;
-    char *v=malloc(n);
-    if(v)WideCharToMultiByte(encoding,0,src,-1,v,n,NULL,flag);
-    return v;
-}
-static char *concat(const char *a,const char *b){
-    size_t m=strlen(a),n=strlen(b);
-    char *dst=malloc(m+n+1);
-    if(dst){memcpy(dst,a,m);memcpy(dst+m,b,n+1);}
-    return dst;
-}
-static wchar_t *full_path(const char *a,const char *b){
-    char *joined=concat(a,b);
-    if(!joined)return NULL;
-    for(char *p=joined;*p;p++)if(*p=='/')*p='\\';
-    wchar_t *r=wide(joined,CP_UTF8);
-    free(joined);return r;
-}
-static bool root_path(void){
-    HMODULE m=NULL;
-    wchar_t path[2048];
-    if(!GetModuleHandleExW(6,(const wchar_t*)&root_path,&m))return false;
-    U n=GetModuleFileNameW(m,path,2048);
-    if(!n||n>1950)return false;
-    wchar_t *p=wcsrchr(path,'\\');
-    if(!p)return false;
-    wcscpy(p+1,L"mods");
-    CreateDirectoryW(path,NULL);
-    wcscat(path,L"\\");
-    char *utf=narrow(path,CP_UTF8);
-    if(!utf)return false;
-    if(!strncmp(utf,"\\\\?\\",4))library_path=utf;
-    else {
-        library_path=!strncmp(utf,"\\\\",2)?concat("\\\\?\\UNC\\",utf+2):concat("\\\\?\\",utf);
-        free(utf);
-    }
-    return library_path!=NULL;
-}
+#include "filesystem.inc"
 static U pack_index(const char *path){
     if(!prefix(path,ROOT))return 0;
     const char *s=path+strlen(ROOT);
@@ -71,31 +24,28 @@ static U pack_index(const char *path){
     }
     return id<=npacks?id:0;
 }
-static wchar_t *package_path(const char *path){
+static char *package_path(const char *path){
     U i=pack_index(path);
     if(!i)return NULL;
     const char *s=path+strlen(ROOT)+4;
-    if(strpbrk(s,"\\:") || strstr(s,"../") || *s=='/')return NULL;
-    return full_path(packs[i].path,s);
+    if(strpbrk(s,"\\:") || *s=='/')return NULL;
+    for(const char *component=s;*component;){
+        size_t n=strcspn(component,"/");
+        if(n==2 && component[0]=='.' && component[1]=='.')return NULL;
+        component+=n;
+        if(*component)component++;
+    }
+    return concat(packs[i].path,s);
 }
 static U open_game(U *out,const char *path,int mode){
     if(mode!=1)return 0x202;
     void *rom=NULL;uint64_t size=0;
     bool mapped=prefix(path,ROOT);
     if(mapped){
-        wchar_t *p=package_path(path);
+        char *p=package_path(path);
         if(!p)return 0x202;
-        HANDLE file=CreateFileW(p,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,
-                                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+        rom=map_host_file(p,&size);
         free(p);
-        if(file==INVALID_HANDLE_VALUE)return 0x202;
-        LARGE_INTEGER bytes;
-        if(GetFileSizeEx(file,&bytes) && bytes.QuadPart>0 && bytes.QuadPart<=512ll*1024*1024){
-            size=bytes.QuadPart;
-            HANDLE view=CreateFileMappingW(file,NULL,PAGE_READONLY,0,0,NULL);
-            if(view){rom=MapViewOfFile(view,FILE_MAP_READ,0,0,0);CloseHandle(view);}
-        }
-        CloseHandle(file);
         if(!rom)return 0x202;
     }else{
         int bytes=0;
@@ -108,13 +58,13 @@ static U open_game(U *out,const char *path,int mode){
         s->mapped=mapped;s->rom=rom;s->size=size;s->pos=0;
         *out=FILE_TAG+j;return 0;
     }
-    if(mapped)UnmapViewOfFile(rom);else rm.asset_free(rom);
+    if(mapped)unmap_host_file(rom,size);else rm.asset_free(rom);
     return 0x202;
 }
 static void close_game(U h){
     if(!our_file(h))return;
     LocalFile *s=handles+(h-FILE_TAG);
-    if(s->rom){if(s->mapped)UnmapViewOfFile(s->rom);else rm.asset_free(s->rom);}
+    if(s->rom){if(s->mapped)unmap_host_file(s->rom,s->size);else rm.asset_free(s->rom);}
     s->rom=NULL;
     __atomic_store_n(&s->in_use,0,__ATOMIC_RELEASE);
 }
@@ -133,12 +83,12 @@ static U read_game(U *got,U h,uint64_t offset,void *buf,U n){
     *got=n;return 0;
 }
 static U kind_game(U *out,const char *s){
-    wchar_t *path=package_path(s);
+    char *path=package_path(s);
     if(!path)return PASS;
-    DWORD flags=GetFileAttributesW(path);
+    int kind=host_kind(path);
     free(path);
-    if(flags==INVALID_FILE_ATTRIBUTES)return PASS;
-    *out=!(flags&FILE_ATTRIBUTE_DIRECTORY);return 0;
+    if(kind==HOST_MISSING)return PASS;
+    *out=(U)kind;return 0;
 }
 static U igImFileOpen(const char *path,const char *mode){
     (void)mode;U h;return open_game(&h,path,1)?0:h;

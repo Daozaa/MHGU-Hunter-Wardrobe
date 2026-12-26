@@ -348,6 +348,7 @@ static U update_actor(U a) {
         update_cat(a);
     return step(a);
 }
+#include "hide_weapon.inc"
 // First-draw initialization runs before visibility filtering so a hidden
 // split waist will already have a pose if the player reveals it later.
 static void (*draw_part)(U, U);
@@ -374,9 +375,10 @@ static void visible_part(U part, U context) {
                 return;
         }
     }
-    if (__atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED) && AT(part) == GU(0x1752088)) {
+    U hw_mode = __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
+    if (!update_parts_orig && hw_mode && AT(part) == GU(0x1752088)) {
         U a = AT(part + 0x30);
-        if (member(a) == 0 && !BYTE(a + 0x114c) &&
+        if ((member(a) == 0 || save_preview(a)) && (hw_mode == HIDE_WEAP_ALWAYS || !BYTE(a + 0x114c)) &&
             (AT(a + 0x23a0) == part || (AT(a + 0x23a4) == part && weapon_kind(a) != 13)))
             return;
     }
@@ -388,12 +390,16 @@ static void install_visibility(void) {
     LOG("motion continuity ready=%u",motion_supported);
     if (AT(GU(0x303c0c)) == 0xea08d864 && AT(GU(0x539da4)) == 0xe92d4830)
         LINK(0x539da4, visible_part, draw_part);
+    if (AT(GU(0x27bdd8)) == 0xe92d47f0u)
+        LINK(0x27bdd8, update_parts, update_parts_orig);
+    else
+        LOG("cPlayer::updateParts unexpected prologue=%08x, using fallback", AT(GU(0x27bdd8)));
     pose_supported = draw_part && advance_parts && request_extra && pose_build();
     if (pose_supported && fx_build())
         LINK(0xbb0758,fx_commit,commit_scene);
     LOG("scene effects ready=%u",!!commit_scene);
     LOG("armor first pose ready=%u", pose_supported);
-    LOG("weapon visibility ready=%u hide=%u", !!draw_part, hide_sheathed);
+    LOG("weapon visibility ready=%u dual_layer=%u hide=%u", !!(update_parts_orig || draw_part), !!update_parts_orig, hide_sheathed);
 }
 static bool install_routes(void) {
     LINK(0x3da8fc, title_tick, title_update);

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Hunter Wardrobe for Relink, Windows x64. Game thread only. No retained pointers.
+// Hunter Wardrobe for Relink. Selection is queried on the game thread.
 #pragma once
 #include <stdint.h>
-#include "host/mod_native_resources.h"
+#include "host/wardrobe_assets.h"
 enum {
     HW_SAVE_CARD=1, HW_QUEST=2, HW_DRAWN=4, HW_WAIST_HIDDEN=8, HW_SWITCHING=16,
     HW_LEGACY_NRO=32, HW_HIDE_SHEATHED=64, HW_EXPRESSION=128, HW_VOICE=256,
@@ -16,9 +16,6 @@ typedef struct {
 // 1 = current requested appearance, 0 = no local actor, -1 = invalid arguments.
 // This is a selection snapshot, not a guarantee of GPU visibility or asset readiness.
 typedef int (*HwQueryV1)(HwSelectionV1 *out, uint32_t capacity);
-// For Toon-compatible sidecars. Buffer valid during callback only. Return 1 to accept.
-typedef int (*HwVisitFn)(void *user,const void *bytes,uint32_t size);
-typedef int (*HwVisitV2)(uint32_t index,const char *relative,HwVisitFn fn,void *user);
 typedef struct {
     RmInterfaceHeader header;
     HwQueryV1 query;

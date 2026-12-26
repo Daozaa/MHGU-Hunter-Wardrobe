@@ -1,5 +1,8 @@
 #include <stdint.h>
 #include <stdbool.h>
+#ifndef _WIN32
+#include <time.h>
+#endif
 
 struct Section {
     unsigned offset;
@@ -43,7 +46,13 @@ static bool seen;
 
 #if AUTO_BLINK_DEFAULT || HAS_VOICE_MOUTH
 static uint64_t system_tick(void) {
+#ifdef _WIN32
     return GetTickCount64()*TICKS_PER_MS;
+#else
+    struct timespec now={0};
+    if(clock_gettime(CLOCK_MONOTONIC,&now)!=0)return 0;
+    return ((uint64_t)now.tv_sec*1000+(uint64_t)now.tv_nsec/1000000)*TICKS_PER_MS;
+#endif
 }
 #endif
 

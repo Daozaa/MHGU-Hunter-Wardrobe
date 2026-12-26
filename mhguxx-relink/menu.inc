@@ -26,7 +26,7 @@ static void mount_config(U *data, bool write) {
 static const char *mount_labels[] = {"跟随外观", "跟随装备", "挂点 0", "挂点 1", "挂点 2", "挂点 3",
         "挂点 4", "挂点 5", "挂点 6", "挂点 7", "挂点 8", "挂点 9", "挂点 10", "挂点 11", "挂点 12", "挂点 13", "挂点 14"};
 static U panel_tick;
-static bool shown(void){ return game_menu_open || panel_tick!=0; }
+static bool shown(void){ return game_menu_open || panel_tick!=0 || f1_menu_browsing; }
 #include "config.inc"
 static enum ResetResult reset_result;
 static const char reset_name[] = "初始化所有选项";
@@ -90,6 +90,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     static const char *enabled[] = {"关闭", "开启"};
     static const char *none[] = {"未安装"};
     static const char *visible[] = {"隐藏", "显示"};
+    static const char *hide_weapon_labels[] = {"关闭", "收起时隐藏", "始终隐藏"};
     if (c == &reset_page) {
         if (i > 1) return false;
         *r = (Row){i ? "是" : "否", i ? reset_help : "保留当前选项。按 B 也可返回。", 0, 0, ROW_ACTION};
@@ -117,7 +118,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.0.0 β6",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v3.0.0 β8",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -152,10 +153,12 @@ static bool row(void *c, U lang, U i, Row *r) {
             *r = (Row){"勇气预览快捷键", "选档或村庄按 LB + 十字键上，预览或退出勇气换装。", enabled, 2};
         else if (i == SHORTCUT)
             *r = (Row){"换装快捷键", "按住 L (LB)，轻按十字键左或右。", enabled, 2};
-        else if (i == HIDE_SHEATHED)
-            *r = (Row){"收起隐藏武器", draw_part ? "收起时隐藏自己的武器，拔出时显示。保留猎虫。"
-                                                   : "当前游戏版本无法控制武器显示。",
-                       enabled, 2, .flags = draw_part ? 0 : ROW_DISABLED};
+        else if (i == HIDE_SHEATHED) {
+            bool weap_ready = !!(update_parts_orig || draw_part);
+            *r = (Row){"隐藏武器", weap_ready ? "收起时隐藏或始终隐藏武器，支持预览与防闪烁过渡。保留猎虫。"
+                                              : "当前游戏版本无法控制武器显示。",
+                       hide_weapon_labels, 3, .flags = weap_ready ? 0 : ROW_DISABLED};
+        }
         else
             *r = (Row){"武器挂点", "默认跟随外观，可按武器种类调整背负位置。", 0, 0, ROW_PAGE};
         return true;
@@ -208,8 +211,10 @@ static U get(void *c, U i) {
     if (c == &settings && i == SHOW_WST) return !current_waist_hidden();
     if (c == &settings && i == WAIST_KEY) return waist_keys;
     if (c == &settings && i == PREVIEW_KEY) return preview_keys;
-    if (c == &settings && i == HIDE_SHEATHED)
-        return draw_part && __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
+    if (c == &settings && i == HIDE_SHEATHED) {
+        U v = __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
+        return (update_parts_orig || draw_part) && v <= HIDE_WEAP_ALWAYS ? v : 0;
+    }
     if (c == &settings)
         return i==SHORTCUT ? keys : 0;
     if (c == &main_menu && i)
@@ -250,6 +255,13 @@ static void choose(void *c, U i, U v) {
             if (nmodels && !auto_blink && v <= STEPS) { set_strength(v); pending_save=12; }
             return;
         }
+        if (i == HIDE_SHEATHED) {
+            if (!(update_parts_orig || draw_part) || v > HIDE_WEAP_ALWAYS) return;
+            __atomic_store_n(&hide_sheathed, v, __ATOMIC_RELAXED);
+            LOG("hide weapon mode=%u", v);
+            config(true);
+            return;
+        }
         if (i >= SETTING_COUNT || i == WEAPON_MOUNT || i == ABOUT || v > 1)
             return;
         if (i == SHOW_WST) {
@@ -259,12 +271,7 @@ static void choose(void *c, U i, U v) {
             waist_keys = v;
         else if (i == PREVIEW_KEY)
             preview_keys = v;
-        else if (i == HIDE_SHEATHED) {
-            if (!draw_part)
-                return;
-            __atomic_store_n(&hide_sheathed, v, __ATOMIC_RELAXED);
-            LOG("hide sheathed=%u", v);
-        } else if (i == EXPR_BLINK && nmodels)
+        else if (i == EXPR_BLINK && nmodels)
             set_auto_blink(v);
         else if (i == EXPR_VOICE && nmodels)
             voice_enabled=v;

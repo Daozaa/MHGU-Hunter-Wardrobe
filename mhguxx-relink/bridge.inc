@@ -7,7 +7,7 @@ static bool (*hook_set)(U,U);
 static void (*original_fn)(Cpu*,U),(*dispatch_fn)(Cpu*,U);
 static _Thread_local Cpu *ctx_cpu;
 static U workbuf;
-static struct { U addr,installed,previous; } bound[32];
+static struct { U addr,installed,previous; } bound[48];
 static U bound_count;
 static bool attach(U off,const char *name,GuestFn fn){
     U addr=GU(off);
@@ -77,4 +77,7 @@ BRIDGE(0x288954,finish_swap,void,1)
 BRIDGE(0x539da4,visible_part,void,2)
 BRIDGE(0xbb0758,fx_commit,U,4)
 BRIDGE(0xc02910,play_source,void,1)
+BRIDGE(0x27bdd8,update_parts,U,2)
+BRIDGE(0x5e635c,hw_opt_redraw,void,1)
+BRIDGE(0x5e7000,hw_opt_forgame,void,1)
 

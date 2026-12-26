@@ -63,6 +63,7 @@ static void release_files(void){
         AT(GU(fs_offsets[i]))=fs_previous[i];
 }
 // Read-only Anime Toon integration. No absolute paths or cross-CRT ownership.
+#include <ctype.h>
 static U open_sidecar(U id,const char *rel){
     if(!id || id>count || !rel || strlen(rel)>180 ||
        (!(prefix(rel,"anime_toon/normals/") && ends(rel,".atn")) &&

@@ -58,10 +58,10 @@ static void candidate(const char *relative){
     if(!folder)return;
     folder[strlen(folder)-1]=0;
     char *nx=strrchr(folder,'/');
-    if(nx && !_stricmp(nx+1,"nativeNX")){
+    if(nx && !strcasecmp(nx+1,"nativeNX")){
         *nx=0;
         char *rom=strrchr(folder,'/');
-        if(rom && !_stricmp(rom+1,"romfs"))*rom=0;
+        if(rom && !strcasecmp(rom+1,"romfs"))*rom=0;
     }
     char *root=concat(library_path,relative);
     char *leaf=strrchr(folder,'/');
@@ -70,23 +70,7 @@ static void candidate(const char *relative){
     if(!root){free(folder);return;}
     Package *p=&packs[++npacks];
     *p=(Package){root,leaf==folder?"":folder,leaf,strdup(relative)};
-    // Extended Windows paths do not normalize a trailing "\.".
-    wchar_t *path=full_path(root,"");
-    if(path){
-        size_t size=wcslen(path);
-        if(size && path[size-1]=='\\')path[size-1]=0;
-        HANDLE h=CreateFileW(path,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-                             NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
-        if(h!=INVALID_HANDLE_VALUE){
-            BY_HANDLE_FILE_INFORMATION info;
-            if(GetFileInformationByHandle(h,&info)){
-                p->volume=info.dwVolumeSerialNumber;
-                p->inode=((uint64_t)info.nFileIndexHigh<<32)|info.nFileIndexLow;
-            }
-            CloseHandle(h);
-        }
-        free(path);
-    }
+    host_identity(root,p);
     char dir[]=ROOT "000/";
     digits(dir+strlen(ROOT),npacks);
     if(!p->relative || !scan_outfit(dir)){
@@ -109,11 +93,11 @@ static void scan(bool staging){
         for(U j=ls.n;j;j--){
             Child child=ls.items[j-1];
             if(!child.folder)continue;
-            if(!_stricmp(child.name,"arc") && *rel){
+            if(!strcasecmp(child.name,"arc") && *rel){
                 if(staging)stage_folder(rel);else candidate(rel);
                 continue;
             }
-            if(!_stricmp(child.name,".git"))continue;
+            if(!strcasecmp(child.name,".git"))continue;
             char *path=concat(rel,child.name);
             char *full=path?concat(path,"/"):NULL;free(path);
             Pending *next=malloc(sizeof *next);

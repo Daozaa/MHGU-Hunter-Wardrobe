@@ -48,7 +48,7 @@ static bool button(const char *name,U i,const char *value){
 }
 static bool contains_text(const char *s,const char *key){
     size_t n=strlen(key);
-    for(;*s;++s)if(!_strnicmp(s,key,n))return true;
+    for(;*s;++s)if(!strncasecmp(s,key,n))return true;
     return false;
 }
 static void picker(void){
@@ -147,7 +147,7 @@ static void panel_contents(const RmHostApi *a,void *user){
     if(config_error)label_text("未保存，请检查 data 目录权限。");
     if(page==&about){
         label_text("猎人衣橱 3.0.0 beta 6\n%s",author);
-        label_text(game_menu_ready?"游戏内菜单已启用":"游戏内菜单不可用，请使用 F1");
+        label_text(game_menu_ready?"游戏内菜单已启用 (%s)":"游戏内菜单不可用，请使用 F1",game_menu_backend);
         U legacy=0;
         for(U j=1;j<=count;j++)legacy+=!!with_plugin[j];
         label_text("Relink API v%u   GU 1.4.0\n外观 %u / %u   ARC %u / %u\n表情 %u   附带旧插件 %u",a->version,count,CAP,nfiles,LIMIT,nmodels,legacy);
@@ -223,7 +223,11 @@ static void panel_contents(const RmHostApi *a,void *user){
         if(*looks[player_look()].category)label_text("当前分类  %s",looks[player_look()].category);
     }
 }
+RM_NATIVE_EXPORT int hw_close_panel_v1(void);
 static void panel_cb(const RmHostApi *a,void *user){
+#ifdef __ANDROID__
+    if(rm.ui_button(a,"返回设置")){hw_close_panel_v1();return;}
+#endif
     text_begin();
     panel_contents(a,user);
     text_end();
@@ -242,7 +246,12 @@ static void show_panel(const RmHostApi *a,void *user){
     if(hw_close_panel_v1())return;
     close_peer("anime-toon","anime_toon.dll","anime_toon_close_panel_v1");
     navigate(&main_menu);
-    if(rm.ui_panel_add_ex(a,panel_focus?"Hunter Wardrobe   F1 切换   Esc 返回###HWEditor":"Hunter Wardrobe###DazeModPanel",panel_cb,NULL,1,1,8,24,1,panel_focus?344:286,650,&panel_id))
+#ifdef __ANDROID__
+    const char *title="猎人衣橱###HWEditor";
+#else
+    const char *title=panel_focus?"Hunter Wardrobe   F1 切换   Esc 返回###HWEditor":"Hunter Wardrobe###DazeModPanel";
+#endif
+    if(rm.ui_panel_add_ex(a,title,panel_cb,NULL,1,1,8,24,1,panel_focus?344:286,650,&panel_id))
         LOG("panel failed: %s",rm.last_error(a));
     else if(panel_focus)panel_focus(a,panel_id,1);
 }

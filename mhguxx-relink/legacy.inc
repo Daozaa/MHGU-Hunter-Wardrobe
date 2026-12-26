@@ -11,35 +11,32 @@ typedef struct {
 static Companion modules[CAP];
 static U module_count;
 static bool reserved_plugin(const char *name){
-    return !_stricmp(name,"hunter_expression.nro") || !_stricmp(name,"purple_lib.nro") ||
-           !_stricmp(name,"wardrobe.nro") || !_stricmp(name,"hunter_wardrobe.nro") ||
-           !_stricmp(name,"anime_toon.nro");
+    return !strcasecmp(name,"hunter_expression.nro") || !strcasecmp(name,"purple_lib.nro") ||
+           !strcasecmp(name,"wardrobe.nro") || !strcasecmp(name,"hunter_wardrobe.nro") ||
+           !strcasecmp(name,"anime_toon.nro");
 }
 static void stage_folder(const char *rel){
     char *root=concat(library_path,rel);
     if(!root)return;
     char *dir=concat(root,"plugins/");free(root);
     if(!dir)return;
-    wchar_t *loc=full_path(dir,"");
-    DWORD attr=loc?GetFileAttributesW(loc):INVALID_FILE_ATTRIBUTES;free(loc);
-    if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT)){free(dir);return;}
+    if(host_kind(dir)!=HOST_DIRECTORY){free(dir);return;}
     Listing ls=children(dir);
     for(U i=0;i<ls.n && module_count<CAP;i++){
         const char *name=ls.items[i].name;
         size_t len=strlen(name);
-        if(ls.items[i].folder || len<=4 || _stricmp(name+len-4,".nro") || reserved_plugin(name))continue;
+        if(ls.items[i].folder || len<=4 || strcasecmp(name+len-4,".nro") || reserved_plugin(name))continue;
         Companion *m=&modules[module_count];
         m->path=concat(dir,name);
         if(!m->path)continue;
         module_count++;
         m->error=RM_SCOPE_INVALID;
-        wchar_t *p=full_path(dir,name);
-        FILE *f=p?_wfopen(p,L"rb"):NULL;free(p);
+        FILE *f=open_host_file(m->path);
         if(f){
-            if(!_fseeki64(f,0,SEEK_END)){
-                int64_t n=_ftelli64(f);
+            if(!seek_host_file(f,0,SEEK_END)){
+                int64_t n=tell_host_file(f);
                 if(n>8*1024*1024)m->error=RM_SCOPE_FULL;
-                else if(n>=128 && !_fseeki64(f,0,SEEK_SET)){
+                else if(n>=128 && !seek_host_file(f,0,SEEK_SET)){
                     void *data=malloc((size_t)n);
                     if(data && fread(data,1,(size_t)n,f)==(size_t)n){
                         int h=forge->stage(api,name,data,(U)n);
@@ -58,7 +55,7 @@ static void bind_companion(U id,const char *rel){
     if(!forge)return;
     char *path=concat(packs[pack_index(looks[id].dir)].path,rel);
     if(!path)return;
-    for(U j=0;j<module_count;j++)if(!_stricmp(path,modules[j].path)){
+    for(U j=0;j<module_count;j++)if(!strcasecmp(path,modules[j].path)){
         modules[j].owner=id;
         LOG("NRO owner=%u handle=%d file=%s",id,modules[j].handle,rel);
         break;

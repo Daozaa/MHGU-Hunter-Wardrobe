@@ -78,10 +78,10 @@ static void discover(U id, char *path, U root, U depth) {
             discover(id, path, root, depth + 1);
             continue;
         }
-        bool nro = strlen(rel)>4 && !_stricmp(rel+strlen(rel)-4,".nro");
-        bool plugin = !_strnicmp(rel,"plugins/",8) && depth == 1 && nro;
+        bool nro = strlen(rel)>4 && !strcasecmp(rel+strlen(rel)-4,".nro");
+        bool plugin = !strncasecmp(rel,"plugins/",8) && depth == 1 && nro;
 
-        if ((!plugin && nro) || armor_archive(rel) || !_stricmp(rel,"wardrobe_id.txt"))
+        if ((!plugin && nro) || armor_archive(rel) || !strcasecmp(rel,"wardrobe_id.txt"))
             continue;
         if (plugin && reserved_plugin(it->name))
             continue;
@@ -142,8 +142,8 @@ static void index_files(void) {
             if(m->owner!=a->owner || !m->handle)continue;
             char guest[420]=NXROOT;
             if(!append(guest,sizeof guest,rel))continue;
-            wchar_t *path=package_path(a->file);
-            char *host=path?narrow(path,CP_UTF8):NULL;free(path);
+            char *path=package_path(a->file);
+            char *host=path?forge_path(path):NULL;free(path);
             if(host){
                 if(forge->asset(api,m->handle,guest,host))LOG("asset registration failed %s",guest);
                 free(host);

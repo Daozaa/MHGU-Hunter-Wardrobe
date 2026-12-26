@@ -1,3 +1,4 @@
+#ifdef _WIN32
 // The release's CJK subset omits characters used by outfit and folder
 // names. Rasterize the visible labels with the system font into one small
 // transparent texture, leaving all input and focus to Relink's real widgets.
@@ -87,3 +88,20 @@ static void text_end(void){
     }
     rm.ui_image_at(text_handle,0,0,ui_width,ink_height);
 }
+static void text_shutdown(void){
+    text_release();
+    if(face){DeleteObject(face);face=NULL;}
+}
+#else
+// Mobile uses Relink's ImGui font. The window can scroll long lists.
+static int offset_y,font_px,pad_px;
+static void text_begin(void){offset_y=0;}
+static void advance_control(void){}
+static void text_release(void){}
+static bool queue_text(const char *label,int height,U rgb){
+    (void)label;(void)height;(void)rgb;
+    return false;
+}
+static void text_end(void){}
+static void text_shutdown(void){}
+#endif

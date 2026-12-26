@@ -1,3 +1,4 @@
+#ifdef _WIN32
 // Relink bda3906c uses CRT rename even for replacement, which fails on
 // existing files under Windows. Commit in the DLL's own data directory.
 #include <wchar.h>
@@ -14,7 +15,6 @@ static bool data_path(wchar_t *out,const char *path){
     while(*path)*name++=(unsigned char)*path++;
     *name=0;return true;
 }
-static bool storage_mount(void){return api!=NULL;}
 static bool disk_read(const char *path,void *to,unsigned size){
     wchar_t name[1024];
     if(!data_path(name,path))return false;
@@ -33,6 +33,21 @@ static bool disk_write(const char *path,const void *from,unsigned size){
     if(ok && MoveFileExW(tmp,name,9))return true;
     _wremove(tmp);return false;
 }
+#else
+static bool disk_read(const char *path,void *to,unsigned size){
+    void *data=NULL;
+    int length=0;
+    if(rm.data_read(api,path,&data,&length,(int)size))return false;
+    bool match=length==(int)size;
+    if(match)memcpy(to,data,size);
+    rm.asset_free(data);
+    return match;
+}
+static bool disk_write(const char *path,const void *from,unsigned size){
+    return rm.data_write(api,path,from,(int)size)==0;
+}
+#endif
+static bool storage_mount(void){return api!=NULL;}
 // Two generations: an interrupted write never invalidates the most recent
 // good record. Check the length, format, generation and payload on read.
 typedef struct { unsigned magic, serial, check; } ConfigHeader;

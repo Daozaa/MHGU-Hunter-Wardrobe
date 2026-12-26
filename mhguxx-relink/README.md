@@ -1,10 +1,16 @@
-# 猎人衣橱 3.0.0-beta.6 · MHGUXX-Relink
+# 猎人衣橱 3.0.0-beta.8 · MHGUXX-Relink
 
 BY_Daze/岛子乐
 
-Windows x64 原生 Runtime Mod，适用于 GU 1.4.0。游戏内菜单已在 Relink master-4f3d6fa1（原生 API v17）实测。衣橱的菜单、换装、表情和保存均由原生模块处理，无需安装 Purple-lib 或衣橱 NRO。外观包附带的旧 NRO 仍需启动器支持按需加载。
+适用于 GU 1.4.0 的 Relink 原生 Runtime Mod。Windows x64 版已通过村庄、任务和人物管家换装回归。双平台包另含 Android ARM64 预览库，已完成交叉编译，尚无 Android 实机验证。衣橱的菜单、换装、表情和保存均由原生模块处理。外观包附带的旧 NRO 需启动器支持按需加载。
 
-## 安装
+### beta.8
+
+- 「隐藏武器」提供关闭、收起时隐藏、始终隐藏三档，作用于本机猎人和选档预览。
+- 支持嵌入 Windows 的 Relink F1 模组子菜单。旧版、缺少对应宿主符号的版本及 Android 使用独立设置面板。
+- 游戏内「Mod 选项」可以接入 Purple-lib r43，或与支持 ModOptionsHub.v1 的 Runtime Mods 共用入口。Purple-lib r40 沿用原来的独立「猎人衣橱」入口。
+
+## Windows 安装
 
 1. 关闭游戏，将完整包解压到临时目录，运行 Install.cmd，选择含 mhguxx-relink.exe 的目录。不要同时启用旧版衣橱。
 2. 手动安装时，复制 runtime_mods/hunter-wardrobe 到游戏的 runtime_mods 下。在 runtime_mods/enabled.txt 中另起一行加上 `hunter-wardrobe`，保留其他项目。
@@ -12,12 +18,16 @@ Windows x64 原生 Runtime Mod，适用于 GU 1.4.0。游戏内菜单已在 Reli
 4. 在村庄或任务中，按 **＋ → 选项 → Mod 选项 → 猎人衣橱**。也可以在选档、村庄或任务里按 **F1 → 模组 → 猎人换装 · 打开面板**。两处共用设置和外观库。
 5. 衣橱可独立使用。搭配 Anime Toon 10.0.0-beta.4 时，打开另一款模组会关闭前一款的面板。没有面板切换接口的旧启动器仍按原方式显示，按 F1 会收起面板。
 
+## Android 预览包
+
+使用 Relink `0.26.0-preview` ARM64 或更新的兼容版本及 GU 1.4.0。关闭游戏，将双平台包中的 `runtime_mods/hunter-wardrobe` 整个复制到 Relink 文件目录内的 `runtime_mods`，外观解压到衣橱目录下的 `mods`。重启后可从「设置 → 模组」查找衣橱入口。新版 Relink 会自动加载新目录，先前手动停用的模组可在「运行时模组」重新启用。Android 上的 `name.txt` 请保存为 UTF-8，名称显示使用启动器字体。
+
 ## 游戏内操作
 
 - 十字键上下选择，左右翻页。按游戏的确认键（默认 A）进入页面或开始编辑，左右调整，再确认生效。返回键（默认 B）取消编辑或退回上一级。
 - 外观列表中选 [+] 进入分类，选外观并确认后才会应用。原版外观位于根目录首项。较长的名称在右栏省略，选中后可在下方查看名称。要按文字搜索，请用 F1 面板。
 - 原版游戏设置仍从「选项 → 选项」进入。「初始化所有选项」需再次确认，默认选中「否」。打开游戏内衣橱时暂停 LB 换装、腰部开关、勇气预览及 End 表情快捷键。
-- 已有 Purple-lib r40 和其他菜单插件时，保留它们的「Mod选项」，衣橱单列在同一级，直接选「猎人衣橱」即可。遇到无法识别的菜单修改时，衣橱保留 F1 入口。在 F1 的「设置 → 关于」中可查看游戏内菜单是否启用。
+- 已有 Purple-lib r43 或 ModOptionsHub.v1 模组时，从共有的「Mod 选项」选择「猎人衣橱」。使用 Purple-lib r40 时，直接在「选项」下选择同级的「猎人衣橱」。遇到无法识别的菜单修改时，可从 F1 打开衣橱。在「设置 → 关于」可查看游戏内菜单状态。
 - F1 面板可用鼠标滚轮浏览。再次按 F1 可在衣橱和启动器设置之间往返，按 Esc 或点 × 关闭衣橱，回到设置后再按 F1 继续游戏。
 
 ## 移动换装与管家外观
@@ -88,8 +98,8 @@ beta.2 修复部分自动眨眼帧缺失及无口型旧包漏读，按实际绘�
 
 源码包附 `sdk/README.md`、`sdk/observer.c`、`wardrobe_api.h`。外观作者可以在 nativeNX 下加入 wardrobe_id.txt 标记稳定 ID。独立模组通过 hw_query_v1 得到当前猎人、武器、拔刀、切换、腰部和表情状态。新版贴图接口 hw_asset_visit_v2 只在回调期间提供映射。支持可选的分支导出 rm_native_query_interface。
 
-用 Python 3.12 和 Zig 0.15.2 运行 `python build.py --zig zig --out out`，再运行 `python package.py --build out --dist dist`。构建目录内会写入单模组 enabled.txt，请勿把 --out 指向游戏目录。
+用 Python 3.12 和 Zig 0.15.2 运行 `python build.py --zig zig --out out` 构建 Windows 版。加上 `--ndk <Android NDK r28 或更新版本的目录>` 可同时构建 Android ARM64。运行 `python package.py --build out --dist dist` 打包。请用独立输出目录，构建脚本会写入测试用的单模组 enabled.txt。
 
 本工程使用 Relink Native API，另需启动器导出的游戏调度、函数注册和可选输入接口，依赖 GU 1.4.0 的资源结构。未知 ABI 或游戏版本拒绝加载。只读接口 hw_asset_read_v1 提供当前目录索引对应的法线与材质遮罩，按调用方提供的缓冲区传输。可在 log.txt 查看 catalog looks、smooth swap ready、scene effects ready 和各外观来源。
 
-项目代码遵循 GPL-3.0。host 目录包含 MHRelink/MHGUXX-Relink bda3906c 的接口头和处理器结构节选，附木兰宽松许可证第 2 版。菜单行定义源自 Purple-lib，保留 MIT 声明。game_menu.inc 与 game_window.inc 参考和改写了 [Purple-lib r40](https://github.com/PurplefinNeptuna/mhgu-purple-lib) 的窗口布局、导航和禁用行逻辑，原作者 Copyright (c) 2026 PurplefinNeptuna，原许可 GPL-3.0-or-later。本版在 Relink 原生 DLL 内实现独立的页面和分类浏览，没有打包 Purple-lib 二进制文件。
+项目代码遵循 GPL-3.0。host 目录包含 MHRelink/MHGUXX-Relink 的接口头和处理器结构节选，附木兰宽松许可证第 2 版。菜单行定义源自 Purple-lib，保留 MIT 声明。game_menu_legacy.inc 与 game_window.inc 参考和改写了 [Purple-lib r40](https://github.com/PurplefinNeptuna/mhgu-purple-lib) 的窗口布局、导航和禁用行逻辑，原作者 Copyright (c) 2026 PurplefinNeptuna，原许可 GPL-3.0-or-later。三档武器隐藏、F1 子菜单与 ModOptionsHub.v1 由 [tsubami8 在 PR #1](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/pull/1) 贡献。
