@@ -75,8 +75,10 @@ static U read_dir(int64_t *num,DirItem *item,U h,int64_t n){
     item->kind=!c.folder;*num=1;return 0;
 }
 typedef struct { uint64_t inode; U volume,relative,leaf,resource,id,spare; } Identity;
-static Identity identities[CAP+1];
-static U old_keys[CAP+1][4];
+static Identity *identities;
+static size_t identity_capacity;
+static U (*old_keys)[4];
+static size_t key_capacity;
 static void legacy_id(U ix,const char *relative,const char *rel,U slot){
     char *s=concat(ROOT,relative);
     if(!s)return;

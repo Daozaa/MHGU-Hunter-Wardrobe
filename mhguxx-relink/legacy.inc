@@ -8,7 +8,8 @@ typedef struct {
     U owner;
     bool live;
 } Companion;
-static Companion modules[CAP];
+static Companion *modules;
+static size_t module_capacity;
 static U module_count;
 static bool reserved_plugin(const char *name){
     return !strcasecmp(name,"hunter_expression.nro") || !strcasecmp(name,"purple_lib.nro") ||
@@ -22,10 +23,13 @@ static void stage_folder(const char *rel){
     if(!dir)return;
     if(host_kind(dir)!=HOST_DIRECTORY){free(dir);return;}
     Listing ls=children(dir);
-    for(U i=0;i<ls.n && module_count<CAP;i++){
+    for(U i=0;i<ls.n;i++){
         const char *name=ls.items[i].name;
         size_t len=strlen(name);
         if(ls.items[i].folder || len<=4 || strcasecmp(name+len-4,".nro") || reserved_plugin(name))continue;
+        Companion *grown = catalog_grow(modules, &module_capacity, (size_t)module_count+1, sizeof *modules);
+        if (!grown) break;
+        modules = grown;
         Companion *m=&modules[module_count];
         m->path=concat(dir,name);
         if(!m->path)continue;

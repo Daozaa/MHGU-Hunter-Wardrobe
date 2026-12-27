@@ -6,25 +6,48 @@ typedef struct {
 typedef struct {
     ConfigHeader header;
     U data[21], expression;
-    U hotkeys, cat_id[CAT_SLOTS], mode, brave_id, waist, hidden[CAP];
-    SavedProfile saved[CAP + 1];
+    U hotkeys, cat_id[CAT_SLOTS], mode, brave_id, waist;
 } OutfitRecord;
-enum { HWC3_SIZE = 100, HWC4_SIZE = 924, HWC3 = 0x33574348, HWC4 = 0x34574348, HWC5 = 0x35574348 };
-_Static_assert(sizeof(OutfitRecord) == HWC4_SIZE + (CAP + 1) * 36, "settings layout");
+typedef struct {
+    OutfitRecord base;
+    U hidden_count, profile_count;
+    Byte payload[];
+} Settings;
+enum { OLD_HIDDEN = 200, OLD_PROFILES = 201,
+       HWC3_SIZE = 100, HWC4_SIZE = 924,
+       HWC5_SIZE = HWC4_SIZE + OLD_PROFILES*36,
+       HWC3 = 0x33574348, HWC4 = 0x34574348, HWC5 = 0x35574348, HWC6 = 0x36574348 };
+_Static_assert(sizeof(OutfitRecord) == HWC4_SIZE - OLD_HIDDEN*sizeof(U) &&
+               sizeof(SavedProfile) == 36 && sizeof(Settings) == 132, "settings layout");
+
+static bool settings_format(const ConfigHeader *h, unsigned size) {
+    switch (h->magic) {
+    case HWC3: return size == HWC3_SIZE;
+    case HWC4: return size == HWC4_SIZE;
+    case HWC5: return size == HWC5_SIZE;
+    case HWC6: {
+        if (size < sizeof(Settings)) return false;
+        const Settings *s = (const Settings *)h;
+        return size == sizeof *s + (size_t)s->hidden_count*sizeof(U)
+                                  + (size_t)s->profile_count*sizeof(SavedProfile);
+    }
+    default: return false;
+    }
+}
 static U match_look(U key, U kind) {
     if (!key) return 0;
     U match = 0;
     for (U j = 1; j <= count; j++) {
         if (looks[j].weapon != kind) continue;
         if (key == looks[j].id) return j;
-        if (legacy_match(j,key)) match = match ? CAP + 1 : j;
+        if (legacy_match(j,key)) match = match ? UINT32_MAX : j;
     }
-    if (!match || match > CAP) return 0;
+    if (!match || match > count) return 0;
     LOG("restored alternate path encoding look=%u",match);
     return match;
 }
 static const char *const choice_files[]={"hunter_wardrobe_a.bin","hunter_wardrobe_b.bin"};
-static OutfitRecord selected_record, scratch_record;
+static U settings_serial;
 
 // Retire the old screen fade (3). Keep the on-disk OFF value 4 in HWC5.
 static U read_style(U v) { return v >= 3 ? FX_OFF : v; }
@@ -33,11 +56,11 @@ static U saved_hotkeys(U waist, U preview, U effect, U hide_mode) {
     return waist | (preview << 1) | ((write_style(effect) - 1) << 2) | 16u |
            ((hide_mode == HIDE_WEAP_ALWAYS ? 1u : 0u) << 5);
 }
-static void save_profiles(void) {
+static void save_profiles(SavedProfile *saved) {
     U n = 0;
     for (U id = 0; id <= count; ++id) {
         if (looks[id].weapon) continue;
-        SavedProfile *record = &selected_record.saved[n++];
+        SavedProfile *record = &saved[n++];
         record->source = looks[id].id;
         record->percent = threshold(id);
         record->parent = looks[profiles[id].parent].id;
@@ -52,12 +75,10 @@ static void save_profiles(void) {
         record->reserved[0] = effects;
         record->reserved[1] = effects >> 8;
     }
-    while (n <= CAP)
-        selected_record.saved[n++].percent = 0;
 }
-static void load_profiles(void) {
-    for (U j = 0; j <= CAP; ++j) {
-        const SavedProfile *record = &selected_record.saved[j];
+static void load_profiles(const SavedProfile *saved, U length) {
+    for (U j = 0; j < length; ++j) {
+        const SavedProfile *record = &saved[j];
         if (!record->percent) break;
         U id = match_look(record->source, 0);
         if (record->source && !id) continue;
@@ -83,7 +104,7 @@ static void load_profiles(void) {
         profile->effect = read_style(effects);
     }
 }
-static void import_valor(void) {
+static void import_valor(OutfitRecord selected_record) {
     U target = match_look(selected_record.brave_id, 0);
     if (selected_record.mode > SWITCH_WAIST || selected_record.waist > HIDE_WAIST ||
         (selected_record.mode == SWITCH_OUTFIT && selected_record.brave_id && !target))
@@ -91,14 +112,16 @@ static void import_valor(void) {
     profiles[choices[0]].rules[VALOR] = (Rule){selected_record.mode, target, selected_record.waist};
     LOG("imported HWC4 valor source=%u mode=%u target=%u",choices[0],selected_record.mode,target);
 }
-static void apply_choices(U *data, U version) {
+static void apply_choices(U *data, OutfitRecord selected_record, U version,
+                          const U *hidden, U hidden_count,
+                          const SavedProfile *saved, U profile_count) {
     if (version >= 3) {
         if (version >= 4) {
             waist_keys = selected_record.hotkeys & 1;
             preview_keys = (selected_record.hotkeys >> 1) & 1;
             for (U j=0; j<CAT_SLOTS; ++j) cats[j] = match_look(selected_record.cat_id[j],PALICO);
-            for (U j=0; j<CAP && selected_record.hidden[j]; ++j) {
-                U id = match_look(selected_record.hidden[j],0);
+            for (U j=0; j<hidden_count && hidden[j]; ++j) {
+                U id = match_look(hidden[j],0);
                 if (id && looks[id].part[WAIST]) waist_hidden[id] = true;
             }
             LOG("HWC%u waist_key=%u preview_key=%u cats=%u/%u",
@@ -118,7 +141,7 @@ static void apply_choices(U *data, U version) {
         run_plugins = !(data[1] & 2);
         run_outfit_plugins = !(data[1] & 4);
         U hw_hide = (data[1] >> 3) & 1u;
-        if (version == 5 && (selected_record.hotkeys & 32u)) hw_hide = HIDE_WEAP_ALWAYS;
+        if (version >= 5 && (selected_record.hotkeys & 32u)) hw_hide = HIDE_WEAP_ALWAYS;
         __atomic_store_n(&hide_sheathed, hw_hide, __ATOMIC_RELAXED);
         mount_config(data, false);
         for (U i = 0; i < 19; i++) {
@@ -129,8 +152,8 @@ static void apply_choices(U *data, U version) {
             else
                 weapons[i - 4] = match;
         }
-        if (version == 5) {
-            load_profiles();
+        if (version >= 5) {
+            load_profiles(saved, profile_count);
             __atomic_store_n(&home_hidden, selected_record.waist==1,__ATOMIC_RELEASE);
             // Bit 4 marks a native-scene selection. Never auto-enable it
             // from an old overlay default. Keep outfit and rule overrides.
@@ -140,7 +163,7 @@ static void apply_choices(U *data, U version) {
             __atomic_store_n(&attendants[1],match_look(selected_record.brave_id,PALICO),__ATOMIC_RELEASE);
             LOG("restored effect=%u home=%u/%u",default_effect,attendants[0],attendants[1]);
         }
-        if (version == 4) import_valor();
+        if (version == 4) import_valor(selected_record);
     }
     select_profile(choices[0]);
     resolve_form();
@@ -164,55 +187,81 @@ static void config(bool write) {
         for (U i=0; i<19; i++)
             data[i+2]=looks[i<4?choices[i]:weapons[i-4]].id;
         mount_config(data,true);
-        cp(selected_record.data,data,sizeof(data));
+        U hidden_count = 0, profile_count = 1;
+        for (U j = 1; j <= count; ++j) {
+            hidden_count += waist_hidden[j];
+            profile_count += !looks[j].weapon;
+        }
+        size_t size = sizeof(Settings) + (size_t)hidden_count*sizeof(U)
+                                        + (size_t)profile_count*sizeof(SavedProfile);
+        Settings *record = size <= UINT32_MAX ? calloc(1, size) : NULL;
+        if (!record) { config_error = true; return; }
+        OutfitRecord *selected_record = &record->base;
+        selected_record->header.serial = settings_serial;
+        cp(selected_record->data,data,sizeof(data));
         // Save manual strength only. The animated blink value changes each frame.
         U manual = auto_blink ? 0 : __atomic_load_n(&strength,__ATOMIC_RELAXED);
-        selected_record.expression = (!auto_blink) | (!voice_enabled << 1) | (manual << 2);
-        selected_record.hotkeys = saved_hotkeys(waist_keys, preview_keys, default_effect, hw_mode);
-        for (U j=0; j<CAT_SLOTS; ++j) selected_record.cat_id[j] = looks[cats[j]].id;
-        // The HWC4 Valor fields have been unused since HWC5. Never
-        // interpret an imported HWC4 Valor target as a room costume.
-        selected_record.mode = looks[attendants[0]].id;
-        selected_record.brave_id = looks[attendants[1]].id;
-        selected_record.waist = home_hidden;
-        save_profiles();
-        U n = 0;
-        for (U j=1; j<=count; ++j)
-            if (waist_hidden[j]) selected_record.hidden[n++] = looks[j].id;
-        while (n < CAP) selected_record.hidden[n++] = 0;
-        config_error=!record_commit(choice_files,&selected_record.header,&scratch_record.header,
-                                    sizeof(selected_record),HWC5);
-        
-        LOG("choices saved=%u revision=%u", !config_error,selected_record.header.serial);
+        selected_record->expression = (!auto_blink) | (!voice_enabled << 1) | (manual << 2);
+        selected_record->hotkeys = saved_hotkeys(waist_keys, preview_keys, default_effect, hw_mode);
+        for (U j=0; j<CAT_SLOTS; ++j) selected_record->cat_id[j] = looks[cats[j]].id;
+        selected_record->mode = looks[attendants[0]].id;
+        selected_record->brave_id = looks[attendants[1]].id;
+        selected_record->waist = home_hidden;
+        record->hidden_count = hidden_count;
+        record->profile_count = profile_count;
+        U *hidden = (U *)record->payload;
+        for (U j = 1; j <= count; ++j)
+            if (waist_hidden[j]) *hidden++ = looks[j].id;
+        save_profiles((SavedProfile *)hidden);
+        config_error = !record_commit(choice_files,&selected_record->header,(U)size,HWC6);
+        settings_serial = selected_record->header.serial;
+        free(record);
+        LOG("choices saved=%u revision=%u", !config_error,settings_serial);
         return;
     }
     if (choices_loaded) return;
+    OutfitRecord selected_record = {0};
+    ConfigHeader *loaded = NULL;
+    const U *hidden = NULL;
+    const SavedProfile *saved = NULL;
+    U hidden_count = 0, profile_count = 0;
     if (storage_mount()) {
-        valid=record_load(choice_files,&selected_record.header,&scratch_record.header,sizeof(selected_record),HWC5);
-        if (valid) {
-            version = 5;
-        } else if (record_load(choice_files,&selected_record.header,&scratch_record.header,HWC4_SIZE,HWC4)) {
-            version = 4;
+        loaded = record_load(choice_files, settings_format);
+        choices_loaded = true;
+        if (loaded) settings_serial = loaded->serial;
+        // Keep changes made before the user directory became available.
+        if (config_error) { disk_free(loaded); return; }
+        if (loaded) {
+            version = (loaded->magic >> 24) - '0';
+            memcpy(&selected_record, loaded, version == 3 ? HWC3_SIZE : sizeof selected_record);
+            cp(data, selected_record.data, sizeof data);
             valid = true;
-        } else {
-            valid = record_load(choice_files,&selected_record.header,&scratch_record.header,HWC3_SIZE,HWC3);
-            if (valid) version = 3;
+            if (version == 6) {
+                const Settings *record = (const Settings *)loaded;
+                hidden_count = record->hidden_count;
+                profile_count = record->profile_count;
+                hidden = (const U *)record->payload;
+                saved = (const SavedProfile *)(hidden + hidden_count);
+            } else if (version >= 4) {
+                hidden = (const U *)((const Byte *)loaded + sizeof selected_record);
+                hidden_count = OLD_HIDDEN;
+                if (version == 5) {
+                    saved = (const SavedProfile *)((const Byte *)loaded + HWC4_SIZE);
+                    profile_count = OLD_PROFILES;
+                }
+            }
         }
-        
-        choices_loaded=true;
-        // Keep a change made while the user directory was still mounting.
-        // Only recover the generation number in that case.
-        if (config_error) return;
-        if (valid) cp(data,selected_record.data,sizeof(data));
     }
-    if (config_error) return;
-    if (!valid) {
-        U f=igImFileOpen("app:/nativeNX/wardrobe/choices.bin","rb");
-        valid=f && igImFileRead(data,sizeof(data),1,f)==1;
-        if (f)igImFileClose(f);
+    if (!config_error) {
+        if (!valid) {
+            U f = igImFileOpen("app:/nativeNX/wardrobe/choices.bin","rb");
+            valid = f && igImFileRead(data,sizeof(data),1,f)==1;
+            if (f) igImFileClose(f);
+        }
+        if (!valid) data[0] = 0;
+        apply_choices(data, selected_record, version, hidden, hidden_count, saved, profile_count);
     }
-    if (!valid) data[0] = 0;
-    apply_choices(data,version);
+    disk_free(loaded);
 }
 
 // Stage a clean record in the existing serialization buffer. Keep the
@@ -223,23 +272,21 @@ static enum ResetResult reset_all_options(void) {
         LOG("reset unavailable: storage not ready");
         return RESET_FAILED;
     }
-    Byte *bytes = (Byte *)&selected_record;
-    for (U i = sizeof(ConfigHeader); i < sizeof(selected_record); ++i)
-        bytes[i] = 0;
-    selected_record.data[0] = 0x32435748;
-    selected_record.data[1] = 1; // enable outfit shortcuts
-    selected_record.hotkeys = saved_hotkeys(1, 1, FX_OFF, HIDE_WEAP_OFF);
-    bool saved = record_commit(choice_files, &selected_record.header, &scratch_record.header,
-                               sizeof(selected_record), HWC5);
-    bool mirrored = saved && record_commit(choice_files, &selected_record.header, &scratch_record.header,
-                                            sizeof(selected_record), HWC5);
-    
-    LOG("reset saved=%u backup=%u revision=%u", saved, mirrored, selected_record.header.serial);
+    Settings record = {0};
+    record.base.header.serial = settings_serial;
+    record.base.data[0] = 0x32435748;
+    record.base.data[1] = 1;
+    record.base.hotkeys = saved_hotkeys(1, 1, FX_OFF, HIDE_WEAP_OFF);
+    bool saved = record_commit(choice_files, &record.base.header, sizeof record, HWC6);
+    bool mirrored = saved && record_commit(choice_files, &record.base.header, sizeof record, HWC6);
+    settings_serial = record.base.header.serial;
+
+    LOG("reset saved=%u backup=%u revision=%u", saved, mirrored, settings_serial);
     if (!saved) return RESET_FAILED;
 
     pending_save = 0;
     config_error = !mirrored; // retry the spare slot on the normal save timer
-    for (U i = 0; i <= CAP; ++i) {
+    for (U i = 0; i <= count; ++i) {
         profiles[i] = (Profile){0};
         waist_hidden[i] = false;
     }
@@ -250,7 +297,7 @@ static enum ResetResult reset_all_options(void) {
     preview_mode = PREVIEW_OFF;
     fx = (Transition){0};
     fx_begin_quest = 0;
-    apply_choices(selected_record.data, 5);
+    apply_choices(record.base.data, record.base, 6, NULL, 0, NULL, 0);
     next_effect = FX_OFF;
     ++revision; // also refresh weapon-only changes and party seats
     return mirrored ? RESET_DONE : RESET_BACKUP_PENDING;

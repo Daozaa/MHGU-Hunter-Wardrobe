@@ -7,14 +7,14 @@ enum { DEFAULT_THRESHOLD = 40, MAX_FAINTS = 2 };
 enum { FX_INHERIT, FX_BURST, FX_CLOTH, FX_OFF };
 static U default_effect = FX_OFF, next_effect;
 typedef struct {
-    Byte mode, target, waist, effect;
+    U mode, target, waist, effect;
 } Rule;
 typedef struct {
     Rule rules[TRIGGER_COUNT];
-    Byte threshold, parent, effect;
+    U threshold, parent, effect;
 } Profile;
-_Static_assert(CAP <= 255, "profile indices fit in one byte");
-static Profile profiles[CAP + 1];
+static Profile *profiles;
+static U *visited;
 static U edit_look, preview_mode, preview_hp = DEFAULT_THRESHOLD;
 static bool in_quest, was_card, valor_active, fainting, alive_seen;
 static U local_frame, hp, max_hp, faints;
@@ -156,7 +156,8 @@ static void apply_faints(Form *form, U start, U number, bool preview) {
 // unwinds multi-step changes after healing or leaving Valor. A cycle stops
 // at the last distinct outfit. Waist adjustments never trigger recursion.
 static void apply_conditions(Form *form, U start, U life, U maximum, bool brave) {
-    U visited[(CAP + 32) / 32] = {0};
+    if (!brave && (!life || !maximum)) return;
+    memset(visited, 0, ((size_t)count/32+1)*sizeof *visited);
     for (;;) {
         U source = form->look;
         visited[source / 32] |= 1u << (source % 32);
@@ -179,9 +180,9 @@ static void apply_conditions(Form *form, U start, U life, U maximum, bool brave)
     }
 }
 static void resolve_form(void) {
-    U hover = __atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
-    bool hovering_player = (hover >> 16) == MENU_HUNTER;
-    U start = hovering_player ? (hover & 0xffffu) : preview_mode ? edit_look : choices[0];
+    uint64_t hover = __atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
+    bool hovering_player = (hover >> 32) == MENU_HUNTER;
+    U start = hovering_player ? (U)hover : preview_mode ? edit_look : choices[0];
     Form form = {.look = start, .base_id = start, .hidden = waist_hidden[start]};
     if (!hovering_player) {
         if (in_quest || preview_mode > PREVIEW_NORMAL)
@@ -208,10 +209,10 @@ static void resolve_form(void) {
     }
 }
 static void set_menu_hover(U slot,U look){
-    U value=(slot<<16)|look;
+    uint64_t value=((uint64_t)slot<<32)|look;
     if(value==__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE))return;
-    U previous=__atomic_exchange_n(&menu_hover,value,__ATOMIC_ACQ_REL);
-    if(slot==MENU_HUNTER || (previous>>16)==MENU_HUNTER){
+    uint64_t previous=__atomic_exchange_n(&menu_hover,value,__ATOMIC_ACQ_REL);
+    if(slot==MENU_HUNTER || (previous>>32)==MENU_HUNTER){
         resolve_form();
         next_effect=FX_OFF;
     }

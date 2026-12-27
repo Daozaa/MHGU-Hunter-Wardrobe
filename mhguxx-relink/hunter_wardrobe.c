@@ -3,6 +3,7 @@
 #include "runtime.inc"
 #include "wardrobe_api.h"
 #include "rows.h"
+#include "resource_tag.h"
 typedef unsigned U;
 typedef unsigned char Byte;
 #define LOG trace
@@ -57,8 +58,28 @@ static U crc(const char *s) {
     return v;
 }
 #define ROOT "app:/nativeNX/skin/mods/"
-#define CAP 200
-#define LIMIT 999
+static bool truncated;
+static U read_index(const char *s, const char **end) {
+    U value = 0;
+    for (; *s >= '0' && *s <= '9'; ++s) {
+        U digit = *s - '0';
+        if (value > (UINT32_MAX - digit) / 10) return 0;
+        value = value * 10 + digit;
+    }
+    *end = s;
+    return value;
+}
+static void *catalog_grow(void *data, size_t *capacity, size_t length, size_t item) {
+    if (length <= *capacity) return data;
+    if (length > SIZE_MAX / item) { truncated = true; return NULL; }
+    size_t next = *capacity && *capacity <= SIZE_MAX / item / 2 ? *capacity * 2 : 16;
+    if (next < length || next > SIZE_MAX / item) next = length;
+    void *grown = realloc(data, next * item);
+    if (!grown) { truncated = true; return NULL; }
+    memset((char *)grown + *capacity * item, 0, (next - *capacity) * item);
+    *capacity = next;
+    return grown;
+}
 enum { PALICO = 16, CATEGORIES, WAIST = 2, CAT_SLOTS = 2 };
 typedef struct {
     char dir[56], name[832];
@@ -66,27 +87,28 @@ typedef struct {
     const char *category;
     U id, weapon, part[5], model;
 } Look;
-static Look looks[CAP + 1];
-static U owner[CAP + 1];
+static Look *looks;
+static size_t look_capacity;
+static U *owner;
 static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_plugins = 1;
 static U hide_sheathed, waist_keys = 1, preview_keys = 1;
 static U cats[CAT_SLOTS], attendants[2];
 // One pending menu preview. Keep it separate from all saved selections.
 enum { MENU_HUNTER = 1, MENU_WEAPON = MENU_HUNTER + 4, MENU_CAT = MENU_WEAPON + 15,
        MENU_ATTENDANT = MENU_CAT + CAT_SLOTS };
-static U menu_hover;
+static uint64_t menu_hover;
 static U menu_look(U slot, U saved){
-    U hover=__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
-    return (hover>>16)==slot?(hover&0xffffu):saved;
+    uint64_t hover=__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
+    return (hover>>32)==slot?(U)hover:saved;
 }
 static U weapon_look(U kind){return menu_look(MENU_WEAPON+kind,weapons[kind]);}
 static U attendant_look(U slot){
     return menu_look(MENU_ATTENDANT+slot,__atomic_load_n(&attendants[slot],__ATOMIC_ACQUIRE));
 }
-static bool waist_hidden[CAP + 1];
+static bool *waist_hidden;
 enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
-static bool with_plugin[CAP + 1];
+static bool *with_plugin;
 static bool game_menu_open, game_menu_ready, f1_menu_browsing;
 static char game_menu_backend[48];
 #include "bridge.inc"

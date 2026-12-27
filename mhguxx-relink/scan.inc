@@ -6,9 +6,22 @@ typedef struct {
 static const char *parts[] = {"body.arc", "arm.arc", "wst.arc", "leg.arc", "helm.arc"};
 #include "directories.inc"
 static void add_look(const char *dir, const char *rel, U wp) {
-    if (count >= CAP || length(dir) >= sizeof looks[0].dir)
+    if (count >= UINT32_MAX-1 || length(dir) >= sizeof looks[0].dir) {
+        truncated = true;
         return;
+    }
     U ix = count + 1;
+    size_t slots = (size_t)ix + 1;
+    Look *grown_looks = catalog_grow(looks, &look_capacity, slots, sizeof *looks);
+    if (!grown_looks) return;
+    looks = grown_looks;
+    Identity *grown_ids = catalog_grow(identities, &identity_capacity, slots, sizeof *identities);
+    if (!grown_ids) return;
+    identities = grown_ids;
+    U (*grown_keys)[4] = catalog_grow(old_keys, &key_capacity, slots, sizeof *old_keys);
+    if (!grown_keys) return;
+    old_keys = grown_keys;
+    looks[ix] = (Look){0};
     Look *l = &looks[ix];
     cp(l->dir, dir, length(dir) + 1);
     l->weapon = wp;
@@ -51,8 +64,8 @@ static void add_look(const char *dir, const char *rel, U wp) {
         append(l->name, sizeof(l->name), prefix(rel, "arc/player/com/m/") ? " [男]" : " [女]");
     for (U i = 1; i < ix; i++)
         if (wp == looks[i].weapon && equal(l->category,looks[i].category) && equal(l->name, looks[i].name)) {
-            char num[5] = " 000";
-            digits(num + 1, ix);
+            char num[16];
+            snprintf(num, sizeof num, " %03u", ix);
             append(l->name, sizeof(l->name), num);
             break;
         }
@@ -75,7 +88,7 @@ static bool scan_outfit(const char *dir) {
         if (open_dir(&h, path, 3))
             continue;
         int64_t num = 0;
-        while (count < CAP && !read_dir(&num, entry, h, 1) && num == 1) {
+        while (!read_dir(&num, entry, h, 1) && num == 1) {
             char *n = entry[0].name;
             n[769] = 0;
             if (entry[0].kind || length(n) != 3)
@@ -101,7 +114,7 @@ static bool scan_outfit(const char *dir) {
             if (open_dir(&subdir, path, 3))
                 continue;
             U end = length(path);
-            while (count < CAP && !read_dir(&num, entry + 1, subdir, 1) && num == 1) {
+            while (!read_dir(&num, entry + 1, subdir, 1) && num == 1) {
                 entry[1].name[769] = 0;
                 if (entry[1].kind && strlen(entry[1].name)>4 &&
                     !strcasecmp(entry[1].name+strlen(entry[1].name)-4,".arc") &&

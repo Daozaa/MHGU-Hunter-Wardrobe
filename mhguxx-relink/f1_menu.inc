@@ -223,8 +223,7 @@ static void hw_f1_emit_picker(RmUiEmit emit, void *ctx) {
         hw_f1_emit(emit, ctx, "hw.pick.0", r.labels[0], current == 0 ? "● 当前" : "",
                    "恢复为原版外观。", RM_UI_ACTION, 1);
         if (!*f1_search) {
-            const char *seen_folders[CAP];
-            U sizes[CAP], used = 0;
+            const char *seen = ""; U seen_size = 0;
             for (U j = 1; j < r.label_count; ++j) {
                 U id = ids[k][j];
                 const char *path = looks[id].category;
@@ -233,12 +232,8 @@ static void hw_f1_emit_picker(RmUiEmit emit, void *ctx) {
                 const char *part = path + f1_folder_len + !!f1_folder_len;
                 if (!*part) continue;
                 U n = (U)strcspn(part, "/");
-                bool dup = false;
-                for (U f = 0; f < used; ++f) {
-                    if (sizes[f] == n && !strncmp(seen_folders[f], part, n)) { dup = true; break; }
-                }
-                if (dup) continue;
-                if (used < CAP) { seen_folders[used] = part; sizes[used++] = n; }
+                if (seen_size == n && !strncmp(seen, part, n)) continue;
+                seen = part; seen_size = n;
                 char rid[48], fname[160];
                 snprintf(rid, sizeof rid, "hw.folder.%u", j);
                 snprintf(fname, sizeof fname, "[目录] %.*s", (int)(n > 140 ? 140 : n), part);
@@ -313,7 +308,7 @@ static void hw_f1_emit_rows(RmUiEmit emit, void *ctx) {
     }
 
     if (f1_page == &about) {
-        hw_f1_emit(emit, ctx, "hw.ab.ver", "版本", "猎人换装 3.0.1", author, RM_UI_ACTION, 0);
+        hw_f1_emit(emit, ctx, "hw.ab.ver", "版本", "猎人换装 3.1.0", author, RM_UI_ACTION, 0);
         hw_f1_emit(emit, ctx, "hw.ab.menu", "菜单状态",
                    game_menu_ready ? "原生菜单 + F1 子菜单" : "F1 原生子菜单",
                    game_menu_ready ? game_menu_backend : "游戏原生菜单不可用，请使用 F1 原生子菜单。",
@@ -324,7 +319,7 @@ static void hw_f1_emit_rows(RmUiEmit emit, void *ctx) {
                    RM_UI_ACTION, 0);
         U legacy = 0;
         for (U j = 1; j <= count; ++j) legacy += !!with_plugin[j];
-        snprintf(val, sizeof val, "外观 %u/%u · ARC %u/%u", count, CAP, nfiles, LIMIT);
+        snprintf(val, sizeof val, "外观 %u · ARC %u", count, nfiles);
         snprintf(hlp, sizeof hlp, "Relink API v%u · GU 1.4.0 · 表情 %u · 旧插件 %u · 缓存 %.1f MiB (峰值 %.1f MiB)",
                  api ? api->version : 0, nmodels, legacy, pose_bytes / 1048576., pose_peak / 1048576.);
         hw_f1_emit(emit, ctx, "hw.ab.stat", "资源统计", val, hlp, RM_UI_ACTION, 0);

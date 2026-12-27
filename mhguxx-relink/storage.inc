@@ -15,12 +15,22 @@ static bool data_path(wchar_t *out,const char *path){
     while(*path)*name++=(unsigned char)*path++;
     *name=0;return true;
 }
-static bool disk_read(const char *path,void *to,unsigned size){
+static void *disk_read(const char *path, unsigned *size) {
     wchar_t name[1024];
-    if(!data_path(name,path))return false;
-    FILE *f=_wfopen(name,L"rb");if(!f)return false;
-    bool ok=fread(to,1,size,f)==size && fgetc(f)==EOF && !ferror(f);
-    fclose(f);return ok;
+    if (!data_path(name, path)) return NULL;
+    FILE *f = _wfopen(name, L"rb");
+    if (!f) return NULL;
+    void *data = NULL;
+    if (!_fseeki64(f, 0, SEEK_END)) {
+        int64_t length = _ftelli64(f);
+        if (length >= 0 && length <= UINT32_MAX && !_fseeki64(f, 0, SEEK_SET)) {
+            data = malloc(length ? (size_t)length : 1);
+            if (data && fread(data, 1, (size_t)length, f) == (size_t)length) *size = (unsigned)length;
+            else { free(data); data = NULL; }
+        }
+    }
+    fclose(f);
+    return data;
 }
 static bool disk_write(const char *path,const void *from,unsigned size){
     wchar_t name[1024],tmp[1080];
@@ -34,14 +44,12 @@ static bool disk_write(const char *path,const void *from,unsigned size){
     _wremove(tmp);return false;
 }
 #else
-static bool disk_read(const char *path,void *to,unsigned size){
-    void *data=NULL;
-    int length=0;
-    if(rm.data_read(api,path,&data,&length,(int)size))return false;
-    bool match=length==(int)size;
-    if(match)memcpy(to,data,size);
-    rm.asset_free(data);
-    return match;
+static void *disk_read(const char *path, unsigned *size) {
+    void *data = NULL;
+    int length = 0;
+    if (rm.data_read(api, path, &data, &length, INT32_MAX)) return NULL;
+    *size = length;
+    return data;
 }
 static bool disk_write(const char *path,const void *from,unsigned size){
     return rm.data_write(api,path,from,(int)size)==0;
@@ -57,24 +65,44 @@ static unsigned disk_check(const ConfigHeader *h,unsigned size) {
     for (unsigned j=0;j<size-sizeof(*h);++j) v=(v^p[j])*16777619u;
     return v;
 }
-static bool record_read(const char *path,ConfigHeader *h,unsigned size,unsigned magic) {
-    return disk_read(path,h,size) && h->magic==magic && h->check==disk_check(h,size);
+static void disk_free(void *data) {
+#ifdef _WIN32
+    free(data);
+#else
+    if (data) rm.asset_free(data);
+#endif
 }
-static bool record_load(const char *const paths[2],ConfigHeader *out,ConfigHeader *tmp,unsigned size,unsigned magic) {
-    bool a=record_read(paths[0],out,size,magic);
-    bool b=record_read(paths[1],tmp,size,magic);
-    if (b && (!a || (int32_t)(tmp->serial-out->serial)>0))
-        for(unsigned j=0;j<size;j++) ((uint8_t*)out)[j]=((uint8_t*)tmp)[j];
-    if(!a && !b)out->serial=0;
-    return a || b;
+typedef bool (*RecordFormat)(const ConfigHeader *, unsigned);
+static ConfigHeader *record_read(const char *path, unsigned *size) {
+    ConfigHeader *h = disk_read(path, size);
+    if (h && *size >= sizeof *h && h->check == disk_check(h, *size)) return h;
+    disk_free(h);
+    return NULL;
 }
-static bool record_commit(const char *const paths[2],ConfigHeader *h,ConfigHeader *verify,unsigned size,unsigned magic) {
-    h->magic=magic;
+static ConfigHeader *record_load(const char *const paths[2], RecordFormat format) {
+    ConfigHeader *best = NULL;
+    for (unsigned slot = 0; slot < 2; slot++) {
+        unsigned size = 0;
+        ConfigHeader *h = record_read(paths[slot], &size);
+        if (h && format(h, size) && (!best || (int32_t)(h->serial-best->serial)>0)) {
+            disk_free(best);
+            best = h;
+        } else disk_free(h);
+    }
+    return best;
+}
+static bool record_commit(const char *const paths[2], ConfigHeader *h, unsigned size, unsigned magic) {
+    h->magic = magic;
     h->serial++;
-    h->check=disk_check(h,size);
-    const char *path=paths[h->serial&1];
-    if(disk_write(path,h,size) && record_read(path,verify,size,magic) &&
-       h->check==verify->check && h->serial==verify->serial) return true;
+    h->check = disk_check(h, size);
+    const char *path = paths[h->serial & 1];
+    if (disk_write(path, h, size)) {
+        unsigned length = 0;
+        ConfigHeader *verify = record_read(path, &length);
+        bool ok = verify && length == size && !memcmp(verify, h, size);
+        disk_free(verify);
+        if (ok) return true;
+    }
     h->serial--;
     return false;
 }

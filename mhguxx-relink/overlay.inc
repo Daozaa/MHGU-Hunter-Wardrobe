@@ -1,15 +1,14 @@
 // Index assets once. The game sees one read-only nativeNX layer for the current
 // local weapon and one for the player. Open game handles remain valid when the layer changes.
 #define NXROOT "app:/nativeNX/"
-#define EXTRAS 4096
 typedef struct {
     char *file;
     U rel, owner, next;
     Archive *merged;
 } Asset;
-static Asset assets[EXTRAS + 1];
-static Archive banks[256];
-static U bank_count, assets_used;
+static Asset *assets;
+static size_t asset_capacity;
+static U assets_used;
 static Archive *side_archive(const char *path) {
     for (U j = 1; j <= assets_used; j++)
         if (assets[j].file == path)
@@ -17,7 +16,7 @@ static Archive *side_archive(const char *path) {
     return 0;
 }
 static U buckets[512], layer, suit_layer;
-static const char *legacy_file[CAP+1];
+static const char **legacy_file;
 static U key_asset(U id, const char *s) { return (crc(s) ^ id) & 511; }
 static const char *from_pack(U id, const char *s) {
     if (!id || !prefix(s, NXROOT))
@@ -54,18 +53,13 @@ static bool armor_archive(const char *rel) {
     return false;
 }
 static void discover(U id, char *path, U root, U depth) {
-    if (assets_used >= EXTRAS || total_scanned >= 40000)
-        return;
     U h;
     if (open_dir(&h, path, 3))
         return;
     U n = length(path);
     int64_t num = 0;
     DirItem item, *it=&item;
-    while (assets_used < EXTRAS && total_scanned < 40000 && !read_dir(&num, it, h, 1) &&
-           num == 1) {
-        total_scanned++;
-
+    while (!read_dir(&num, it, h, 1) && num == 1) {
         it->name[769] = 0;
         path[n] = 0;
         if (!it->name[0] || it->name[0] == '.' || !append(path, 384, it->name))
@@ -95,6 +89,9 @@ static void discover(U id, char *path, U root, U depth) {
             (U)(it->name[0] - '0') < 10 && (U)(it->name[1] - '0') < 10 && (U)(it->name[2] - '0') < 10)
             continue;
         U k = key_asset(id, rel);
+        Asset *grown = catalog_grow(assets, &asset_capacity, (size_t)assets_used+2, sizeof *assets);
+        if (!grown) break;
+        assets = grown;
         char *location = space(length(path) + 1);
         if (!location)
             break;
@@ -103,10 +100,13 @@ static void discover(U id, char *path, U root, U depth) {
         cp(a->file, path, length(path) + 1);
         a->owner = id;
         a->rel = root;
-        if (ends(rel, ".arc") && bank_count < 256) {
+        if (ends(rel, ".arc")) {
             char original[384] = NXROOT;
-            if (append(original, sizeof(original), rel) && side_plan(a->file, original, banks + bank_count))
-                a->merged = &banks[bank_count++];
+            Archive *bank = calloc(1, sizeof *bank);
+            if (!bank) truncated = true;
+            else if (append(original, sizeof original, rel) && side_plan(a->file, original, bank))
+                a->merged = bank;
+            else free(bank);
         }
         a->next = buckets[k];
         buckets[k] = assets_used;
@@ -117,11 +117,8 @@ static void discover(U id, char *path, U root, U depth) {
 static void index_files(void) {
     for (U i = 1; i <= count; i++) {
         owner[i] = i;
-        for (U j = 1; j < i; j++)
-            if (equal(looks[j].dir, looks[i].dir)) {
-                owner[i] = owner[j];
-                break;
-            }
+        if (i > 1 && equal(looks[i-1].dir, looks[i].dir))
+            owner[i] = owner[i-1];
         if (owner[i] != i || looks[i].weapon == PALICO)
             continue;
         char path[384];

@@ -23,6 +23,6 @@
 
 ## 只读贴图
 
-`hw_asset_visit_v2` 接受衣橱在当前进程内分配的外观索引、相对路径、同步回调和用户上下文。只接受 anime_toon/normals 下的 .atn 或 anime_toon/masks 下的 .atm，最多 32 MiB。仅在回调内读取映射。回调返回 1 表示接受，访问失败返回负值。不可保留映射指针、写入数据或自行释放。索引来自衣橱给材质名加的 _HWnnn，不能传入 weapon_key 或 outfit_key。旧版 `hw_asset_read_v1` 仍可用。
+`hw_asset_visit_v2` 接受衣橱在当前进程内分配的外观索引、相对路径、同步回调和用户上下文。只接受 anime_toon/normals 下的 .atn 或 anime_toon/masks 下的 .atm，最多 32 MiB。仅在回调内读取映射。回调返回 1 表示接受，访问失败返回负值。不可保留映射指针、写入数据或自行释放。索引来自衣橱给材质名加的 _HWnnn（十进制）或 _HX…（大写三十六进制），不能传入 weapon_key 或 outfit_key。旧版 `hw_asset_read_v1` 仍可用。
 
 [宿主分支接口说明](https://github.com/Daozaa/MHGUXX-Relink/blob/feature/runtime-mod-resources/docs/RUNTIME-MODS-NATIVE-RESOURCES.md)

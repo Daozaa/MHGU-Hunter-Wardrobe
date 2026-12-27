@@ -46,7 +46,7 @@ static U hw_gm_slab_off;
 static U hw_gm_pages_addr[HW_PG_COUNT];
 static U hw_gm_picker_addr[HW_PG_COUNT];
 static U hw_gm_picker_row[HW_PG_COUNT];
-static U hw_gm_picker_cursor;
+static U hw_gm_picker_cursor, hw_gm_picker_page;
 static U hw_gm_title_ring[HW_GM_TITLE_RING];
 static U hw_gm_title_idx;
 
@@ -205,7 +205,8 @@ static void hw_gm_rows_fn_cb(Cpu *c) {
         Row r;
         hw_gm_picker_row[user - HW_PG_COUNT] = c->r[1];
         hw_gm_picker_cursor = 0;
-        if (hw_gm_picker_source(user, 0, &r)) n = r.label_count;
+        hw_gm_picker_page = 0;
+        if (hw_gm_picker_source(user, 0, &r)) n = picker_count(r.label_count);
     }
     c->r[0] = n ? n : 1u;
     ctx_cpu = prev;
@@ -229,16 +230,25 @@ static void hw_gm_row_cb(Cpu *c) {
     char tmp_buf[384];
     if (!opt) {
         Row source;
-        if (hw_gm_picker_source(user, lang, &source) && idx < source.label_count) {
+        if (hw_gm_picker_source(user, lang, &source) && idx < picker_count(source.label_count)) {
+            U index = picker_index(hw_gm_picker_page, idx, source.label_count);
+            if (index == UINT32_MAX) {
+                bool valid;
+                const char *name = picker_nav(hw_gm_picker_page, idx, source.label_count, &valid);
+                snprintf(picker_help, sizeof picker_help, "第 %u / %u 页", hw_gm_picker_page+1,
+                         1+(source.label_count-1)/PICKER_PAGE_SIZE);
+                r = (Row){name,picker_help,NULL,0,ROW_ACTION,.flags=valid?0:ROW_DISABLED};
+            } else {
             U parent = user - HW_PG_COUNT;
-            bool valid = hw_gm_picker_choice(&source, idx);
-            const char *category = hw_gm_picker_category(&source, idx);
+            bool valid = hw_gm_picker_choice(&source, index);
+            const char *category = hw_gm_picker_category(&source, index);
             U slot=menu_preview_slot(hw_gm_page_opt(parent),hw_gm_picker_row[parent]);
             snprintf(picker_help, sizeof picker_help, "%s%s%s\n%s",
-                     category, *category ? " / " : "", source.labels[idx],
+                     category, *category ? " / " : "", source.labels[index],
                      valid ? (slot ? "上下预览，A 保存，B 返回。" : "确认应用，B 返回。") : "此项不可选。");
-            r = (Row){source.labels[idx], picker_help, NULL, 0, ROW_ACTION, .flags = valid ? 0 : ROW_DISABLED};
-            if (idx == get(hw_gm_page_opt(parent), hw_gm_picker_row[parent])) val_override = "当前";
+            r = (Row){source.labels[index], picker_help, NULL, 0, ROW_ACTION, .flags = valid ? 0 : ROW_DISABLED};
+            if (index == get(hw_gm_page_opt(parent), hw_gm_picker_row[parent])) val_override = "当前";
+            }
         } else if (idx == 0) {
             r = (Row){"暂无可选外观", "按 B 返回。", NULL, 0, ROW_ACTION, .flags = ROW_DISABLED};
         } else {
@@ -368,13 +378,20 @@ static void hw_gm_open_cb(Cpu *c) {
         page_action(opt, c->r[1]);
     } else {
         Row r;
-        if (hw_gm_picker_source(user, 0, &r) && hw_gm_picker_choice(&r, index)) {
+        if (hw_gm_picker_source(user, 0, &r)) {
+            U row_index = index;
+            index = picker_index(hw_gm_picker_page, row_index, r.label_count);
+            if (picker_turn(&hw_gm_picker_page, row_index, r.label_count)) {
+                hw_gm_picker_cursor = row_index;
+                LOG("outfit picker page=%u", hw_gm_picker_page+1);
+            } else if (hw_gm_picker_choice(&r, index)) {
             U parent = user - HW_PG_COUNT;
             Opt *page = hw_gm_page_opt(parent);
             U origin = hw_gm_picker_row[parent];
             set_menu_hover(0,0);
-            hw_gm_picker_cursor=index;
+            hw_gm_picker_cursor=row_index;
             if (index != get(page, origin)) choose(page, origin, index);
+            }
         }
     }
     if (pending_save) config(true);
@@ -559,9 +576,11 @@ static void hw_gm_tick_hle(Cpu *c) {
             if (index!=hw_gm_picker_cursor) {
                 hw_gm_picker_cursor=index;
                 Row r;
-                if (hw_gm_picker_source(HW_PG_COUNT+picker,0,&r) && hw_gm_picker_choice(&r,index))
-                    preview_menu_choice(hw_gm_page_opt(picker),hw_gm_picker_row[picker],index);
-                else set_menu_hover(0,0);
+                if (hw_gm_picker_source(HW_PG_COUNT+picker,0,&r)) {
+                    U choice = picker_index(hw_gm_picker_page, index, r.label_count);
+                    if (hw_gm_picker_choice(&r, choice))
+                        preview_menu_choice(hw_gm_page_opt(picker),hw_gm_picker_row[picker],choice);
+                }
             }
         }
     }

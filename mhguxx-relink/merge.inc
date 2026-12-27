@@ -83,7 +83,8 @@ static bool side_plan(const char *file, const char *original, Archive *a) {
         close_game(stock);
         return false;
     }
-    U n = 0, mark = cursor;
+    U n = 0;
+    size_t mark = cursor;
     a->size = a->span_count = 0;
     Entry *e = directory(f, stock, a, &n);
     close_game(stock);

@@ -143,19 +143,18 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
     if (q) {
         LOG("request actor=%x ticket=%u slot=%u kind=%u model=%u file=%u", actor, ticket_no, slot, kind,
             number, q);
-        number = 0x48570000u + q;
+        number = archive_ticket(q, false);
     }
     return ticket(actor, ticket_no, kind, slot, number);
 }
 static U route_path(U mgr, U out, U kind, U slot, U number) {
-    bool variant = room_live && kind == 44 && (number >> 16) == 0x4852;
-    U q = number - (variant ? 0x48520000u : 0x48570000u);
+    bool variant = room_live && kind == 44 && room_ticket(number);
+    U q = number >> 31 && (variant || !(number & 1)) ? (number & 0x7fffffffu) >> 1 : 0;
     if (!q || q > nfiles || (kind != 42 && kind != 44 && kind != 34 && kind != 47))
         return path_builder(mgr, out, kind, slot, number);
-    char name[] = "arc\\hw\\000";
-    if (variant) name[5]='r';
-    digits(name + 7, q);
-    memcpy(G2H(workbuf+16),name,sizeof name);
+    char name[20];
+    snprintf(name, sizeof name, "arc\\h%c\\%03u", variant ? 'r' : 'w', q);
+    memcpy(G2H(workbuf+16), name, strlen(name)+1);
     CALL(GU(0x7c8ce0),out,workbuf,workbuf+16);
     return 1;
 }
@@ -169,9 +168,9 @@ static void remember_model(U actor,U slot,U file,U resource){
     if(!forge || slot>=9 || !file || !resource || !with_plugin[arcs[file].look])return;
     const char *path=G2H(resource+8);
     size_t len=strnlen(path,64);
-    if(len>=64 || len<6 || memcmp(path+len-6,"_HW",3))return;
+    if (len >= 64 || !hw_resource_id(path, &len)) return;
     RmScopedReadV1 alias={.address=resource+8,.size=64};
-    memcpy(alias.data,path,len-6);
+    memcpy(alias.data,path,len);
     model_views[slot]=(typeof(*model_views)){actor,file,alias};
     LOG("NRO model slot=%u %s",slot,(const char*)alias.data);
 }

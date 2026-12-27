@@ -4,8 +4,8 @@ enum { RESET_ROW = 7, MAIN_COUNT };
 enum { SHOW_WST, WAIST_KEY, SHORTCUT, PREVIEW_KEY,
        WEAPON_MOUNT, HIDE_SHEATHED, OUTFIT_PLUGIN, WEAPON_PLUGIN, EXPR_BLINK, EXPR_STRENGTH,
        EXPR_VOICE, ABOUT, SETTING_COUNT };
-static char const *labels[CATEGORIES][CAP + 1];
-static U ids[CATEGORIES][CAP + 1], rows[CATEGORIES];
+static const char **labels[CATEGORIES];
+static U *ids[CATEGORIES], rows[CATEGORIES];
 static const char *weapon_names[] = {"大剑", "片手剑", "大锤", "长枪", "重弩",   "轻弩",   "太刀",
                                      "斩斧", "铳枪",   "弓",   "双剑", "狩猎笛", "操虫棍", "盾斧"};
 static U kind_at(U i) { return i + (i >= 5); }
@@ -55,9 +55,15 @@ static const char *reset_message(enum ResetResult result) {
         default: return reset_question;
     }
 }
-static void load(void) {
-    for (U i = 0; i < CATEGORIES; i++)
+static bool load(void) {
+    for (U j = 1; j <= count; j++) rows[looks[j].weapon]++;
+    for (U i = 0; i < CATEGORIES; i++) {
+        labels[i] = calloc((size_t)rows[i]+1, sizeof *labels[i]);
+        ids[i] = calloc((size_t)rows[i]+1, sizeof *ids[i]);
+        if (!labels[i] || !ids[i]) return false;
         labels[i][0] = "原版外观";
+        rows[i] = 0;
+    }
     for (U j = 1; j <= count; j++) {
         U k = looks[j].weapon, r = ++rows[k];
         labels[k][r] = looks[j].name;
@@ -66,6 +72,7 @@ static void load(void) {
     config(false);
     LOG("selected %u/%u/%u/%u", choices[0], choices[1], choices[2], choices[3]);
     LOG("shortcuts=%u",keys);
+    return true;
 }
 #include "profile_menu.inc"
 static const char *title(void *c, U lang) {
@@ -132,7 +139,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.0.1",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v3.1.0",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -326,7 +333,7 @@ static Opt *child_page(Opt *from,U i){
 static void page_action(Opt *from,U i){
     if(from==&reset_page && i<2){
         reset_result=i?reset_all_options():RESET_CANCELLED;
-        if(i)parent_subject=CAP+1;
+        if(i)parent_subject=UINT32_MAX;
     }else if(from==&profile_page && i==FX_PLAY)play_sample();
     else if(rule_index(from)<TRIGGER_COUNT && i==RULE_PLAY)play_event(rule_index(from));
 }

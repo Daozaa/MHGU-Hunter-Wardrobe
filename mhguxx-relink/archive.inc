@@ -18,21 +18,27 @@ typedef struct {
     U span_count, size, hash[2], types, look;
     Span *spans;
 } Archive;
-static Archive arcs[LIMIT + 1];
+static Archive *arcs;
+static size_t arc_capacity;
 static U nfiles;
-// Scan allocations are permanent after startup. Logical offsets exclude tail
-// padding between blocks so the existing 96 MiB budget is unchanged.
-#define CATALOG_LIMIT (96u * 1024 * 1024)
+// The high bit distinguishes private tickets from native equipment numbers.
+// The low bit keeps temporary room variants separate from ordinary ARC files.
+static U archive_ticket(U file, bool variant) {
+    return 0x80000000u | (file << 1) | variant;
+}
+static bool room_ticket(U key) { return (key & 0x80000001u) == 0x80000001u; }
+// Scan allocations are permanent after startup. Offsets track the used
+// bytes and allow an archive plan to roll back without moving older data.
 static Byte initial[512 * 1024] __attribute__((aligned(8)));
 typedef struct Block {
     struct Block *prev;
-    U start, size;
+    size_t start, size;
     Byte *bytes;
 } Block;
 static Block first_block = {0, 0, sizeof(initial), initial};
 static Block *block = &first_block;
-static U cursor;
-static void rewind_catalog(U mark) {
+static size_t cursor;
+static void rewind_catalog(size_t mark) {
     while (block->prev && mark <= block->start) {
         Block *old = block;
         block = old->prev;
@@ -41,25 +47,26 @@ static void rewind_catalog(U mark) {
     cursor = mark;
 }
 static void *space(U n) {
-    if (n > CATALOG_LIMIT - cursor)
-        return 0;
-    n = (n + 7) & ~7u;
-    if (n > block->size - (cursor - block->start)) {
-        U cap = 256 * 1024;
-        if (cap > CATALOG_LIMIT - cursor)
-            cap = CATALOG_LIMIT - cursor;
-        if (cap < n)
-            cap = n;
+    size_t needed = ((size_t)n + 7) & ~(size_t)7;
+    if (needed > SIZE_MAX - cursor || needed > SIZE_MAX - sizeof(Block)) {
+        truncated = true;
+        return NULL;
+    }
+    if (needed > block->size - (cursor - block->start)) {
+        size_t cap = 256 * 1024;
+        if (cap < needed)
+            cap = needed;
         Block *next = malloc(sizeof(Block) + cap);
         if (!next) {
-            LOG("catalog allocation failed bytes=%u", cap);
+            truncated = true;
+            LOG("catalog allocation failed bytes=%zu", cap);
             return 0;
         }
         *next = (Block){block, cursor, cap, (Byte *)(next + 1)};
         block = next;
     }
     Byte *p = block->bytes + (cursor - block->start);
-    cursor += n;
+    cursor += needed;
     return p;
 }
 static bool read_at(U f, U offset, void *buf, U n) {
@@ -85,11 +92,22 @@ static bool tag(char *p, U id, bool marker) {
     U n = length(p);
     if (marker)
         n -= 4;
-    if (n + 6 + (marker ? 4 : 0) >= 64)
-        return false;
+    char suffix[11] = "_HW000";
+    if (id < 1000) digits(suffix+3, id);
+    else {
+        static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        char reversed[7];
+        unsigned used = 0;
+        for (U value = id; value; value /= 36)
+            reversed[used++] = alphabet[value % 36];
+        while (used < 3) reversed[used++] = '0';
+        suffix[2] = 'X';
+        for (U i = 0; i < used; i++) suffix[3+i] = reversed[used-i-1];
+        suffix[3+used] = 0;
+    }
+    if (n + length(suffix) + (marker ? 4 : 0) >= 64) return false;
     p[n] = 0;
-    append(p, 64, "_HW000");
-    digits(p + n + 3, id);
+    append(p, 64, suffix);
     if (marker)
         append(p, 64, "_ATN");
     return true;
@@ -122,9 +140,9 @@ static bool material(U f, Archive *a, Entry *e, U id) {
     section(a, 0, data, len + 11);
     return true;
 }
-// Keep only the paths in use, without charging them to the 96 MiB resource
+// Keep only the paths in use, storing them separately from resource
 // index. Blocks and the strings they own live for the lifetime of the catalog.
-static U path_bytes;
+static size_t path_bytes;
 static const char *keep_path(const char *src) {
     static char first[16384], *next = first;
     static U left = sizeof(first);
@@ -202,10 +220,13 @@ static bool plan(U f, Archive *a, U id, U stock) {
 }
 static U add_file(const char *path, U id, U slot) {
     U f;
-    if (nfiles >= LIMIT || open_game(&f, path, 1))
-        return 0;
+    if (nfiles >= 0x3fffffffu) { truncated = true; return 0; }
+    if (open_game(&f, path, 1)) return 0;
+    Archive *grown = catalog_grow(arcs, &arc_capacity, (size_t)nfiles+2, sizeof *arcs);
+    if (!grown) { close_game(f); return 0; }
+    arcs = grown;
     Archive *a = &arcs[nfiles + 1];
-    U saved = cursor;
+    size_t saved = cursor;
     a->size = a->types = a->span_count = a->hash[0] = a->hash[1] = 0;
     U stock = 0;
     a->stock = 0;
@@ -249,14 +270,9 @@ static Archive *file_by_path(const char *s) {
     if (!prefix(s, "app:/nativeNX/arc/hw/"))
         return 0;
     s += sizeof("app:/nativeNX/arc/hw/") - 1;
-    U n = 0;
-    for (U i = 0; i < 3; i++) {
-        U d = s[i] - '0';
-        if (d > 9)
-            return 0;
-        n = n * 10 + d;
-    }
-    return n && n <= nfiles && equal(s + 3, ".arc") ? &arcs[n] : 0;
+    const char *end = s;
+    U n = read_index(s, &end);
+    return n && n <= nfiles && equal(end, ".arc") ? &arcs[n] : 0;
 }
 static U live_count;
 static Archive *file_for(U h) {

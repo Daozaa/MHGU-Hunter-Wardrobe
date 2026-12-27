@@ -86,7 +86,7 @@ static void picker(void){
         if(button(current?"":"* ",3002,r.labels[0])){choose(page,i,0);navigate(page);return;}
         if(batch && button("上一页",3003,NULL)){batch--;return;}
         if(!*search){
-            const char *seen_folders[CAP];U sizes[CAP],used=0;
+            const char *seen = ""; U seen_size = 0;
             for(U j=1;j<r.label_count;j++){
                 U id=ids[k][j];
                 const char *path=looks[id].category;
@@ -94,10 +94,8 @@ static void picker(void){
                 const char *part=path+folder_len+!!folder_len;
                 if(!*part)continue;
                 U n=strcspn(part,"/");
-                bool duplicate=false;
-                for(U f=0;f<used;f++)if(sizes[f]==n && !strncmp(seen_folders[f],part,n)){duplicate=true;break;}
-                if(duplicate)continue;
-                seen_folders[used]=part;sizes[used++]=n;
+                if (seen_size == n && !strncmp(seen, part, n)) continue;
+                seen = part; seen_size = n;
                 if(nitems++/per!=batch)continue;
                 char name[256];short_name(name,part,n>224?224:n);
                 if(button("[+] ",4000+j,name)){
@@ -142,15 +140,15 @@ static void panel_contents(const RmHostApi *a,void *user){
     }else{
         label_text("猎人衣橱  人物%u  武器%u  猫%u",rows[0],count-rows[0]-rows[PALICO],rows[PALICO]);
         if(!count)label_text("放入衣橱 mods 文件夹后重启游戏。");
-        if(truncated || count==CAP || nfiles==LIMIT)label_text("已达到外观或部件数量上限。");
+        if(truncated)label_text("外观目录分配失败，部分内容未载入。");
     }
     if(config_error)label_text("未保存，请检查 data 目录权限。");
     if(page==&about){
-        label_text("猎人衣橱 3.0.1\n%s",author);
+        label_text("猎人衣橱 3.1.0\n%s",author);
         label_text(game_menu_ready?"游戏内菜单已启用 (%s)":"游戏内菜单不可用，请使用 F1",game_menu_backend);
         U legacy=0;
         for(U j=1;j<=count;j++)legacy+=!!with_plugin[j];
-        label_text("Relink API v%u   GU 1.4.0\n外观 %u / %u   ARC %u / %u\n表情 %u   附带旧插件 %u",a->version,count,CAP,nfiles,LIMIT,nmodels,legacy);
+        label_text("Relink API v%u   GU 1.4.0\n外观 %u   ARC %u\n表情 %u   附带旧插件 %u",a->version,count,nfiles,nmodels,legacy);
         label_text("表情缓存 %.1f MiB\n峰值 %.1f MiB   上限 16 MiB",pose_bytes/1048576.,pose_peak/1048576.);
         HwSelectionV1 s;
         if(hw_query_v1(&s,sizeof s)>0){

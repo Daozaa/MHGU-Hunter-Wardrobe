@@ -5,17 +5,14 @@ static U variant_file(const char *s) {
     static const char root[]="app:/nativeNX/arc/hr/";
     if (!prefix(s,root)) return 0;
     s+=sizeof root-1;
-    U f=0;
-    for (U i=0;i<3;i++) {
-        if(s[i]<'0'||s[i]>'9')return 0;
-        f=f*10+s[i]-'0';
-    }
-    return f && f<=nfiles && equal(s+3,".arc") ? f : 0;
+    const char *end = s;
+    U f = read_index(s, &end);
+    return f && f <= nfiles && equal(end, ".arc") ? f : 0;
 }
 static bool variant_name(char name[64]) {
-    U len=(U)strnlen(name,64);
-    if(len<6 || len==64 || memcmp(name+len-6,"_HW",3))return false;
-    name[len-4]='R';
+    size_t len = strnlen(name, 64);
+    if (len == 64 || !hw_resource_id(name, &len)) return false;
+    name[len+2] = name[len+2] == 'W' ? 'R' : 'S';
     return true;
 }
 static U room_resource(const Archive *a,U type) {

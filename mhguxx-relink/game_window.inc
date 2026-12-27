@@ -22,11 +22,33 @@ static struct {
     U edit_index, before, value;
     U holder[16], color[16];
     U wrap, saved_wrap, wrap_fn;
-    // Each folder represents at least one of the CAP entries.
-    struct {U value, folder_end;} items[CAP+1];
     bool list;
-    U origin, kind, prefix_len, folder_id, hover_cursor;
+    U origin, kind, prefix_len, folder_id, hover_cursor, item_count, page;
 } gm;
+static struct { U value, folder_end; } *game_items;
+static size_t game_item_capacity;
+enum { PICKER_PAGE_SIZE = 100 };
+static U picker_count(U total) {
+    return total > PICKER_PAGE_SIZE ? PICKER_PAGE_SIZE+2 : total;
+}
+static U picker_index(U page, U row, U total) {
+    if (total <= PICKER_PAGE_SIZE) return row < total ? row : UINT32_MAX;
+    if (row < 2 || row >= PICKER_PAGE_SIZE+2) return UINT32_MAX;
+    uint64_t index = (uint64_t)page*PICKER_PAGE_SIZE+row-2;
+    return index < total ? (U)index : UINT32_MAX;
+}
+static bool picker_turn(U *page, U row, U total) {
+    if (total <= PICKER_PAGE_SIZE) return false;
+    if (row == 0 && *page > 0) { --*page; return true; }
+    if (row == 1 && *page < (total-1)/PICKER_PAGE_SIZE) { ++*page; return true; }
+    return false;
+}
+static const char *picker_nav(U page, U row, U total, bool *valid) {
+    *valid = picker_turn(&page, row, total);
+    if (row == 0) return "上一页";
+    if (row == 1) return "下一页";
+    return " ";
+}
 
 static U game_text(char *out,U bytes,const char *s,U width){
     const char *p=s?s:""; U n=0,used=0;
@@ -131,12 +153,15 @@ static const char *game_category(U v){
 // of a catalog string, so navigation does not need a fixed depth limit.
 static void game_list(U folder,U len,U focus){
     Row r;
-    if(!row(gm.current,0,gm.origin,&r) || !r.labels || r.label_count>CAP+1)return;
+    if(!row(gm.current,0,gm.origin,&r) || !r.labels)return;
+    void *grown = catalog_grow(game_items, &game_item_capacity, r.label_count, sizeof *game_items);
+    if (!grown) return;
+    game_items = grown;
     set_menu_hover(0,0);
     gm.list=true;gm.folder_id=folder;gm.prefix_len=len;
     const char *parent=game_category(folder);
     U n=0,pos=0;
-    if(!len)gm.items[n++]=(typeof(*gm.items)){0,0};
+    if(!len)game_items[n++]=(typeof(*game_items)){0,0};
     for(U i=1;i<r.label_count;i++){
         if(r.labels==parent_labels && !valid_parent(edit_look,ids[0][i]))continue;
         const char *s=game_category(i);
@@ -146,15 +171,17 @@ static void game_list(U folder,U len,U focus){
             U start=len+!!len;
             end=start+(U)strcspn(s+start,"/");
             U j=0;
-            while(j<n && (gm.items[j].folder_end!=end ||
-                          strncmp(game_category(gm.items[j].value),s,end)))j++;
+            while(j<n && (game_items[j].folder_end!=end ||
+                          strncmp(game_category(game_items[j].value),s,end)))j++;
             if(j<n){if(i==focus)pos=j;continue;}
         }
         if(i==focus)pos=n;
-        gm.items[n++]=(typeof(*gm.items)){i,end};
+        game_items[n++]=(typeof(*game_items)){i,end};
     }
-    gm.hover_cursor=pos;
-    if(n)game_show(n,pos);
+    gm.item_count = n;
+    gm.page = pos/PICKER_PAGE_SIZE;
+    gm.hover_cursor=pos%PICKER_PAGE_SIZE+(n>PICKER_PAGE_SIZE?2:0);
+    if(n)game_show(picker_count(n),gm.hover_cursor);
     else {gm.list=false;game_show(game_rows(),gm.origin);}
 }
 static void game_open_list(U i,const Row *r){
@@ -172,7 +199,7 @@ static void game_leave_list(void){
     }else {set_menu_hover(0,0);gm.list=false;game_show(game_rows(),gm.origin);}
 }
 static const char *game_list_name(U i,const Row *r,char *buf,U size){
-    U v=gm.items[i].value,end=gm.items[i].folder_end;
+    U v=game_items[i].value,end=game_items[i].folder_end;
     if(v>=r->label_count)return "";
     if(end){
         U start=gm.prefix_len+!!gm.prefix_len;
@@ -200,7 +227,13 @@ static void window_describe(U w,U rec,U p,U slot){
     Row r={0};char tmp[1024];
     if(!gm.current)r=(Row){"猎人衣橱",NULL,NULL,0,ROW_PAGE};
     else if(!row(gm.current,0,gm.list?gm.origin:i,&r))return;
-    if(gm.list)r=(Row){game_list_name(i,&r,tmp,sizeof tmp),NULL,NULL,0,ROW_ACTION};
+    if(gm.list) {
+        U index = picker_index(gm.page, i, gm.item_count);
+        bool valid = index != UINT32_MAX;
+        const char *name = valid ? game_list_name(index,&r,tmp,sizeof tmp) :
+                                   picker_nav(gm.page,i,gm.item_count,&valid);
+        r = (Row){name,NULL,NULL,0,ROW_ACTION,.flags=valid?0:ROW_DISABLED};
+    }
     if(r.flags&ROW_DISABLED)gm.disabled|=1u<<slot;
     typeof(*ui->lines) *line=&ui->lines[slot];
     AT(rec)=UI_TEXT(line->name,r.name,gm.list?32:28);
@@ -263,7 +296,14 @@ static void window_state(U w,U p,U slot,U rec){
     }
     if(gm.list){
         window_browse(w);
-        U v=gm.items[i].value,end=gm.items[i].folder_end;
+        if (picker_turn(&gm.page, i, gm.item_count)) {
+            gm.hover_cursor = i;
+            AT(w+WIN_DIRTY) |= 1;
+            return;
+        }
+        U index = picker_index(gm.page, i, gm.item_count);
+        if (index == UINT32_MAX) return;
+        U v=game_items[index].value,end=game_items[index].folder_end;
         if(end){game_list(v,end,0);return;}
         set_menu_hover(0,0);
         if(v<r.label_count && v!=get(gm.current,gm.origin))choose(gm.current,gm.origin,v);
@@ -289,11 +329,12 @@ static void window_redraw(U w){
     char help[1200];
     if(gm.current && i<gm.total && row(gm.current,0,gm.list?gm.origin:i,&r)){
         s=r.help;
-        if(gm.list){
-            U v=gm.items[i].value;
+        U index = gm.list ? picker_index(gm.page, i, gm.item_count) : UINT32_MAX;
+        if(gm.list && index != UINT32_MAX){
+            U v=game_items[index].value;
             const char *path=game_category(v);
-            if(gm.items[i].folder_end){
-                snprintf(help,sizeof help,"打开分类  %.*s",(int)gm.items[i].folder_end,path);s=help;
+            if(game_items[index].folder_end){
+                snprintf(help,sizeof help,"打开分类  %.*s",(int)game_items[index].folder_end,path);s=help;
             }else if(v<r.label_count){
                 U id=gm.kind<CATEGORIES?ids[gm.kind][v]:0;
                 snprintf(help,sizeof help,"%s%s%s%s",with_plugin[id]?"[NRO] ":"",*path?path:"",*path?" / ":"",r.labels[v]);
@@ -318,8 +359,11 @@ static void window_frame(U w){
         U i=game_cursor();
         if(i<gm.total && i!=gm.hover_cursor){
             gm.hover_cursor=i;
-            if(gm.items[i].folder_end)set_menu_hover(0,0);
-            else preview_menu_choice(gm.current,gm.origin,gm.items[i].value);
+            U index = picker_index(gm.page, i, gm.item_count);
+            if (index != UINT32_MAX) {
+                if (game_items[index].folder_end) set_menu_hover(0,0);
+                else preview_menu_choice(gm.current,gm.origin,game_items[index].value);
+            }
         }
     }
     if(!gm.editing)return;
@@ -355,7 +399,8 @@ static void window_update(U w){
         if(gm.editing){window_browse(w);gm.editing=false;}
         if(gm.list){
             U i=game_cursor();
-            game_list(gm.folder_id,gm.prefix_len,i<gm.total?gm.items[i].value:0);
+            U index = picker_index(gm.page,i,gm.item_count);
+            game_list(gm.folder_id,gm.prefix_len,index!=UINT32_MAX?game_items[index].value:0);
         }
         AT(w+WIN_DIRTY)|=1;
     }

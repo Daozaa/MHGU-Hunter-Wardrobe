@@ -80,7 +80,7 @@ static void parse_expression(unsigned ix, const uint32_t *temp, unsigned size) {
 
 static void import_expression(unsigned ix) {
     char path[512];
-    if (!source_file(ix, path, "/plugins/hunter_expression.nro") || nmodels >= CAP)
+    if (!source_file(ix, path, "/plugins/hunter_expression.nro"))
         return;
     unsigned f = igImFileOpen(path, "rb");
     if (!f)
@@ -95,6 +95,8 @@ static void import_expression(unsigned ix) {
 }
 
 static void load_models(void) {
+    models = calloc((size_t)count+1, sizeof *models);
+    if (!models) { truncated = true; return; }
     for (U i = 1; i <= count; i++)
         // Female and male variants in one folder share the same expression file.
         if (!looks[i].weapon && owner[i] == i)

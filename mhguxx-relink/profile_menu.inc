@@ -54,8 +54,8 @@ static Row percent_selector(const char *name, const char *help) {
 static Row source_selector(void) {
     return outfit_selector("配置外观", "选择要编辑的外观。每套外观有独立规则。在主菜单选择实际穿戴的外观。");
 }
-static const char *parent_labels[CAP + 1];
-static U parent_count, parent_subject = CAP + 1;
+static const char **parent_labels;
+static U parent_count, parent_subject = UINT32_MAX;
 static const char *parent_help(void) {
     return "本套未设置的条件逐层引用。本套和循环项不可选，选中时保留原设置。";
 }

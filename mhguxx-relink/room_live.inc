@@ -4,7 +4,8 @@ enum { HOUSE_VT=0x177d5c0, ROOM_MANAGER=0x18571e8, ROOM_WAIT=600 };
 typedef struct {
     U actor, original, model, npc, manager;
     U current, ticket, requested, pending, since, failed, solver;
-    U selection, target;
+    uint64_t selection;
+    U target;
 } RoomActor;
 static RoomActor house;
 static U room_groups, room_capsules, room_status;
@@ -67,13 +68,13 @@ static U room_key(U look,bool hidden){
     if(!hidden && waist && waist!=f && !arcs[waist].stock){
         U slot=mesh_slot(arcs+waist);
         if(slot && (((Entry *)(arcs[waist].spans[0].mem+12))[slot-1].flags&0x1fffffff)>65536)
-            return 0x48520000u+f;
+            return archive_ticket(f, true);
     }
-    return 0x48570000u+f;
+    return archive_ticket(f, false);
 }
 static U room_model_hash(U key) {
     const Archive *a=&arcs[key&65535];
-    if((key>>16)!=0x4852)return a->hash[0];
+    if(!room_ticket(key))return a->hash[0];
     U slot=mesh_slot(a);
     if(!slot)return 0;
     Entry e=((Entry *)(a->spans[0].mem+12))[slot-1];
@@ -154,7 +155,7 @@ static void room_tick(U a){
     bool hidden=!category && __atomic_load_n(&home_hidden,__ATOMIC_ACQUIRE);
     // The catalog is immutable after launch. Scan the mesh table once per
     // choice, including when the player toggles only the waist.
-    U selection=look | ((U)hidden<<16);
+    uint64_t selection=look | ((uint64_t)hidden<<32);
     if(house.selection!=selection){
         house.selection=selection;
         house.target=look?room_key(look,hidden):0;

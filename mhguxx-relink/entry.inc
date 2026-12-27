@@ -1,7 +1,25 @@
 // Relink fills romfs_host_path only after rmod_init. Delaying discovery
 // keeps sparse weapon, audio and equipment archives mergeable with stock.
 static void initialize_catalog(void){
-    scan(false);load();
+    if (!scan(false)) { failure="无法读取外观索引"; return; }
+    if (!looks) looks = calloc(1, sizeof *looks);
+    size_t slots = (size_t)count+1;
+    owner = calloc(slots, sizeof *owner);
+    waist_hidden = calloc(slots, sizeof *waist_hidden);
+    with_plugin = calloc(slots, sizeof *with_plugin);
+    profiles = calloc(slots, sizeof *profiles);
+    visited = calloc(count/32+1, sizeof *visited);
+    expression_for = calloc(slots, sizeof *expression_for);
+    expression_present = calloc(slots, sizeof *expression_present);
+    legacy_file = calloc(slots, sizeof *legacy_file);
+    parent_labels = calloc(slots, sizeof *parent_labels);
+    if (!looks || !owner || !waist_hidden || !with_plugin || !profiles || !visited ||
+        !expression_for || !expression_present || !legacy_file || !parent_labels) {
+        failure="无法分配衣橱索引";
+        return;
+    }
+    index_files();
+    if (!load()) { failure="无法分配外观菜单"; return; }
     if(count && (!install_routes() || !bind_files())){
         detach_all();failure="装备接口冲突，衣橱已暂停。";LOG("routing failed");return;
     }
@@ -67,7 +85,7 @@ RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     if(!bind_api(a))return -1;
     base=rm.game_base(a);
-    LOG("Hunter Wardrobe 3.0.1 / Relink v%u base=%x",a->version,base);
+    LOG("Hunter Wardrobe 3.1.0 / Relink v%u base=%x",a->version,base);
     if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
        AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
        AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){
@@ -113,5 +131,18 @@ RM_NATIVE_EXPORT void rmod_shutdown(void){
     release_vertices();
     release_files();detach_all();
     hw_game_menu_shutdown();
+    for (U i=0; i<CATEGORIES; i++) { free(labels[i]); free(ids[i]); }
+    for (U i=1; i<=npacks; i++) {
+        free((void *)packs[i].path);
+        free((void *)(*packs[i].category ? packs[i].category : packs[i].leaf));
+        free((void *)packs[i].relative);
+    }
+    for (U i=1; i<=assets_used; i++) free(assets[i].merged);
+    for (U i=0; i<nmodels; i++) free(models[i].s);
+    free(looks); free(packs); free(arcs); free(assets); free(modules);
+    free(identities); free(old_keys); free(owner); free(waist_hidden); free(with_plugin);
+    free(profiles); free(visited); free(parent_labels); free(game_items);
+    free(models); free(expression_for); free(expression_present); free(legacy_file);
+    rewind_catalog(0);
     api=NULL;
 }

@@ -23,8 +23,8 @@ struct Model {
     uint8_t channels[64];
     bool blink, voice;
 };
-static struct Model models[CAP], *expression_for[CAP+1];
-static bool expression_present[CAP+1];
+static struct Model *models, **expression_for;
+static bool *expression_present;
 static U player_look(void);
 static U hunter_look(U member);
 static struct Model *current_expression(void) { return expression_for[owner[player_look()]]; }
@@ -226,7 +226,8 @@ static bool matches(const uint8_t *a, const uint8_t *b) {
 // Immutable while a draw can still reference it. Keep an eight-frame grace period.
 
 struct Cache {
-    unsigned key, length, last;
+    uint64_t key;
+    unsigned length, last;
     uint8_t *raw;
 };
 static struct Cache cache[128];
@@ -328,7 +329,7 @@ static uint64_t redirect(uint64_t address, uint64_t size) {
             if (!(mask & VOICE_SHAPE)) mouth=0;
             if (!eye && !mouth)
                 return address;
-            unsigned key = (mi << 16) | (j << 8) | (eye + mouth * 5);
+            uint64_t key = ((uint64_t)mi << 16) | (j << 8) | (eye + mouth * 5);
             unsigned now = __atomic_load_n(&frame, __ATOMIC_RELAXED);
             for (unsigned k = 0; k < 128; k++) {
                 struct Cache *c = &cache[k];

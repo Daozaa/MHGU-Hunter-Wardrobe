@@ -9,25 +9,22 @@ typedef struct {
     uint64_t inode;
     U volume;
 } Package;
-static Package packs[CAP+1];
+static Package *packs;
+static size_t pack_capacity;
 static U npacks;
 static const char *library_path;
 #include "filesystem.inc"
 static U pack_index(const char *path){
     if(!prefix(path,ROOT))return 0;
     const char *s=path+strlen(ROOT);
-    if(strlen(s)<4 || s[3]!='/')return 0;
-    U id=0;
-    for(U j=0;j<3;j++){
-        U d=s[j]-'0';if(d>9)return 0;
-        id=id*10+d;
-    }
-    return id<=npacks?id:0;
+    const char *end = s;
+    U id = read_index(s, &end);
+    return *end == '/' && id <= npacks ? id : 0;
 }
 static char *package_path(const char *path){
     U i=pack_index(path);
     if(!i)return NULL;
-    const char *s=path+strlen(ROOT)+4;
+    const char *s=strchr(path+sizeof ROOT-1, '/')+1;
     if(strpbrk(s,"\\:") || *s=='/')return NULL;
     for(const char *component=s;*component;){
         size_t n=strcspn(component,"/");
