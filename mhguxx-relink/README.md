@@ -1,26 +1,24 @@
-# 猎人衣橱 3.0.0-beta.8 · MHGUXX-Relink
+# 猎人衣橱 3.0.0 · MHGUXX-Relink
 
 BY_Daze/岛子乐
 
 适用于 GU 1.4.0 的 Relink 原生 Runtime Mod。Windows x64 版已通过村庄、任务和人物管家换装回归。双平台包另含 Android ARM64 预览库，已完成交叉编译，尚无 Android 实机验证。衣橱的菜单、换装、表情和保存均由原生模块处理。外观包附带的旧 NRO 需启动器支持按需加载。
 
-### beta.8
+### 3.0.0 主要功能
 
 - 「隐藏武器」提供关闭、收起时隐藏、始终隐藏三档，作用于本机猎人和选档预览。
 - 支持嵌入 Windows 的 Relink F1 模组子菜单。旧版、缺少对应宿主符号的版本及 Android 使用独立设置面板。
 - 游戏内「Mod 选项」可以接入 Purple-lib r43，或与支持 ModOptionsHub.v1 的 Runtime Mods 共用入口。Purple-lib r40 沿用原来的独立「猎人衣橱」入口。
 
-## Windows 安装
+## 安装与启动
 
-1. 关闭游戏，将完整包解压到临时目录，运行 Install.cmd，选择含 mhguxx-relink.exe 的目录。不要同时启用旧版衣橱。
-2. 手动安装时，复制 runtime_mods/hunter-wardrobe 到游戏的 runtime_mods 下。在 runtime_mods/enabled.txt 中另起一行加上 `hunter-wardrobe`，保留其他项目。
-3. 把解压好的外观文件夹放入 **runtime_mods/hunter-wardrobe/mods**，重启游戏。不要在启动器全局 mods 里重复安装同一套资源。
-4. 在村庄或任务中，按 **＋ → 选项 → Mod 选项 → 猎人衣橱**。也可以在选档、村庄或任务里按 **F1 → 模组 → 猎人换装 · 打开面板**。两处共用设置和外观库。
-5. 衣橱可独立使用。搭配 Anime Toon 10.0.0-beta.4 时，打开另一款模组会关闭前一款的面板。没有面板切换接口的旧启动器仍按原方式显示，按 F1 会收起面板。
+1. 关闭游戏。把安装 ZIP 的内容直接解压到 Relink 的 `runtime_mods`，确认路径为 `runtime_mods/hunter-wardrobe/mod.ini`。更新时合并同名目录并覆盖包内文件，已有 `data` 和 `mods` 内的外观会保留。停用旧 Forge 版衣橱后再启动。
+2. 把解压好的外观文件夹放入 **`runtime_mods/hunter-wardrobe/mods`**，然后启动游戏。Relink `0.26.0-preview` 或更新的兼容版本会自动加载。曾经手动停用时，在「模组 → 运行时模组」重新启用并重启。旧版 Relink 如需使用启用列表，在 `runtime_mods/enabled.txt` 加一行 `hunter-wardrobe`。
+3. 在村庄或任务中，按 **＋ → 选项 → Mod 选项 → 猎人衣橱**。Windows 也可用 **F1 → 模组 → 猎人换装**。两个入口共用设置和外观库。
 
 ## Android 预览包
 
-使用 Relink `0.26.0-preview` ARM64 或更新的兼容版本及 GU 1.4.0。关闭游戏，将双平台包中的 `runtime_mods/hunter-wardrobe` 整个复制到 Relink 文件目录内的 `runtime_mods`，外观解压到衣橱目录下的 `mods`。重启后可从「设置 → 模组」查找衣橱入口。新版 Relink 会自动加载新目录，先前手动停用的模组可在「运行时模组」重新启用。Android 上的 `name.txt` 请保存为 UTF-8，名称显示使用启动器字体。
+使用 Relink `0.26.0-preview` ARM64 或更新的兼容版本及 GU 1.4.0。把双平台 ZIP 的内容解压到 Relink 文件目录内的 `runtime_mods`，外观解压到衣橱目录下的 `mods`。重启后可从「设置 → 模组」查找衣橱入口。Android 上的 `name.txt` 请保存为 UTF-8，名称显示使用启动器字体。
 
 ## 游戏内操作
 
@@ -91,7 +89,7 @@ beta.2 修复部分自动眨眼帧缺失及无口型旧包漏读，按实际绘�
 - 武器按种类分别保存。设置中可切换收起隐藏武器，也可选择跟随外观、跟随装备或原生挂点。
 - 支持本机显示的三名队友、两只随从和自宅管家。
 - 变身配置可编辑每套外观、引用另一套规则，按体力阈值、勇气、任务开始、第一次和第二次战败设置外观或腰部。默认阈值 40%。气流爆气、布料碎裂可按规则选择，初始关闭。
-- 设置写入衣橱的 data/hunter_wardrobe_a.bin 和 b 两份轮换文件。安装脚本在目标无配置时尝试复制本机旧配置，原件保留。手动迁移可将原 save_0 中这两份文件复制到衣橱的 data 下。游戏进度存档不用复制。
+- 设置写入衣橱 `data` 下的 `hunter_wardrobe_a.bin` 和 `hunter_wardrobe_b.bin`。首次从旧 Forge 版迁移时，可将原 `save_0` 中这两份文件复制到衣橱的 `data`。已有 Relink 版设置直接随目录保留。
 - 「初始化所有选项」需要二次确认，清空衣橱设置和变身规则，保留外观包与游戏存档。
 
 ## 开发

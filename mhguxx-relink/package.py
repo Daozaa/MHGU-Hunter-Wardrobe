@@ -11,7 +11,7 @@ p.add_argument("--dist",type=Path,default=src/"dist")
 args=p.parse_args()
 args.dist.mkdir(parents=True,exist_ok=True)
 plugin=Path("runtime_mods/hunter-wardrobe")
-common=['README.md','LICENSE','Install.ps1','Install.cmd','API-LICENSE.txt']
+common=['README.md','LICENSE','API-LICENSE.txt']
 dll=args.build/plugin/'hunter_wardrobe.dll'
 assert dll.read_bytes()[:2]==b'MZ'
 manifest = configparser.ConfigParser()
@@ -35,16 +35,18 @@ release = f"MHGUXX_Hunter_Wardrobe_v{entry['version']}_Relink_{platform}"
 for suffix in ['', '_source']:
     path=args.dist/(release+suffix+'.zip')
     with ZipFile(path,'w',ZIP_DEFLATED,compresslevel=9) as z:
-        for f in common:z.write(src/f,f)
         if suffix:
+            for f in common:z.write(src/f,f)
             for f in ['build.py','build_targets.py','package.py','mod.ini','hunter_wardrobe.c','host/LICENSE','sdk/README.md','sdk/observer.c','sdk/mod.ini']:
                 z.write(src/f,f)
             for pat in ['*.inc','*.h','host/*.h']:
                 for f in sorted(src.glob(pat)):z.write(f,f.relative_to(src))
         else:
-            z.write(src/'host/LICENSE','licenses/Relink-MulanPSL-2.0.txt')
-            z.writestr(str(plugin.as_posix())+"/mods/","")
-            for f in files:z.write(args.build/plugin/f,plugin/f)
+            folder = plugin.name
+            for f in common:z.write(src/f,f'{folder}/{f}')
+            z.write(src/'host/LICENSE',f'{folder}/licenses/Relink-MulanPSL-2.0.txt')
+            z.writestr(f'{folder}/mods/', '')
+            for f in files:z.write(args.build/plugin/f,Path(folder)/f)
     with ZipFile(path) as z:
         assert z.testzip() is None
         assert len(z.namelist())==len(set(z.namelist()))
