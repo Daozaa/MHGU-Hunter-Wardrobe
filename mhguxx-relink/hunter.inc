@@ -86,7 +86,7 @@ static U pick(U actor, U slot) {
     if (m == 0 && (slot == 7 || slot == 8)) {
         U k = weapon_kind(actor);
         if (k < 15)
-            return looks[weapons[k]].part[0];
+            return looks[weapon_look(k)].part[0];
     }
     return 0;
 }
@@ -126,7 +126,7 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
         q = pick(actor, 7);
         if (save_preview(actor) || member(actor) == 0) {
             U k = weapon_kind(actor);
-            select_files(q && k < 15 ? weapons[k] : 0);
+            select_files(q && k < 15 ? weapon_look(k) : 0);
         }
     }
     if (kind == 34 || ((kind == 42 || kind == 44) && slot < 5)) {
@@ -300,7 +300,7 @@ static U update_actor(U a) {
             fx_seen = frame;
         }
         U outfit = hunter_look(player);
-        U kind = weapon_kind(a), weap = player == 0 && kind < 15 ? weapons[kind] : 0;
+        U kind = weapon_kind(a), weap = player == 0 && kind < 15 ? weapon_look(kind) : 0;
         U mode = weap ? mount_mode[kind] : 0;
         if(!player)capture_selection(a,outfit,kind,weap,mode,preview,
             (last[m]==a && seen[m]!=revision) || swaps[m].actor==a || part_state(a,7)>PART_READY);

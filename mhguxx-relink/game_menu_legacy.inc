@@ -53,6 +53,7 @@ static U option_object(U m){
 }
 static void restore_window(U m){
     if(!game_menu_open)return;
+    set_menu_hover(0,0);
     U w=option_object(m);
     if(w && w==gm.window && AT(w)==window_table){
         game_colors(0);game_wrap(false);

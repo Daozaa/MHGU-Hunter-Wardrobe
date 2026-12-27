@@ -26,6 +26,7 @@ struct Model {
 static struct Model models[CAP], *expression_for[CAP+1];
 static bool expression_present[CAP+1];
 static U player_look(void);
+static U hunter_look(U member);
 static struct Model *current_expression(void) { return expression_for[owner[player_look()]]; }
 static unsigned nmodels, frame;
 #define BLOB_BYTES (4u * 1024 * 1024 + 8)
@@ -300,8 +301,7 @@ static uint64_t redirect(uint64_t address, uint64_t size) {
     // Only equipped looks may supply a shape. Never take an expression from
     // an inactive copy of an outfit with the same underlying face mesh.
     for (unsigned pass=0; pass<5; pass++) {
-        U look = !pass ? player_look() : pass<4 ? choices[pass] :
-                 __atomic_load_n(&attendants[0],__ATOMIC_ACQUIRE);
+        U look = pass<4 ? hunter_look(pass) : attendant_look(0);
         struct Model *m = expression_for[owner[look]];
         if (!m) continue;
         unsigned mi = (unsigned)(m-models);

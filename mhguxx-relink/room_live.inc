@@ -150,7 +150,7 @@ static void room_tick(U a){
     }
     if(a!=house.actor)return;
     U category=room_npcs[house.npc].category;
-    U look=__atomic_load_n(&attendants[category],__ATOMIC_ACQUIRE);
+    U look=attendant_look(category);
     bool hidden=!category && __atomic_load_n(&home_hidden,__ATOMIC_ACQUIRE);
     // The catalog is immutable after launch. Scan the mesh table once per
     // choice, including when the player toggles only the waist.

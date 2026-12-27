@@ -25,7 +25,7 @@ static struct {
     // Each folder represents at least one of the CAP entries.
     struct {U value, folder_end;} items[CAP+1];
     bool list;
-    U origin, kind, prefix_len, folder_id;
+    U origin, kind, prefix_len, folder_id, hover_cursor;
 } gm;
 
 static U game_text(char *out,U bytes,const char *s,U width){
@@ -132,6 +132,7 @@ static const char *game_category(U v){
 static void game_list(U folder,U len,U focus){
     Row r;
     if(!row(gm.current,0,gm.origin,&r) || !r.labels || r.label_count>CAP+1)return;
+    set_menu_hover(0,0);
     gm.list=true;gm.folder_id=folder;gm.prefix_len=len;
     const char *parent=game_category(folder);
     U n=0,pos=0;
@@ -152,6 +153,7 @@ static void game_list(U folder,U len,U focus){
         if(i==focus)pos=n;
         gm.items[n++]=(typeof(*gm.items)){i,end};
     }
+    gm.hover_cursor=pos;
     if(n)game_show(n,pos);
     else {gm.list=false;game_show(game_rows(),gm.origin);}
 }
@@ -167,7 +169,7 @@ static void game_leave_list(void){
         const char *s=game_category(gm.folder_id);
         while(len && s[len-1]!='/')len--;
         game_list(gm.folder_id,len?len-1:0,gm.folder_id);
-    }else {gm.list=false;game_show(game_rows(),gm.origin);}
+    }else {set_menu_hover(0,0);gm.list=false;game_show(game_rows(),gm.origin);}
 }
 static const char *game_list_name(U i,const Row *r,char *buf,U size){
     U v=gm.items[i].value,end=gm.items[i].folder_end;
@@ -263,6 +265,7 @@ static void window_state(U w,U p,U slot,U rec){
         window_browse(w);
         U v=gm.items[i].value,end=gm.items[i].folder_end;
         if(end){game_list(v,end,0);return;}
+        set_menu_hover(0,0);
         if(v<r.label_count && v!=get(gm.current,gm.origin))choose(gm.current,gm.origin,v);
         gm.list=false;game_show(game_rows(),gm.origin);
     }else if(inline_value(&r)){
@@ -310,6 +313,14 @@ static void window_frame(U w){
         AT(w+WIN_STATE)=UI_BROWSE;AT(w+WIN_RUNNING)=1;
         if(gm.list)game_leave_list();else game_back();
         return;
+    }
+    if(gm.list && state==UI_BROWSE){
+        U i=game_cursor();
+        if(i<gm.total && i!=gm.hover_cursor){
+            gm.hover_cursor=i;
+            if(gm.items[i].folder_end)set_menu_hover(0,0);
+            else preview_menu_choice(gm.current,gm.origin,gm.items[i].value);
+        }
     }
     if(!gm.editing)return;
     U i=gm.edit_index;Row r;

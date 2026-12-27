@@ -44,6 +44,9 @@ static U hw_opt_win;
 static U hw_gm_slab;
 static U hw_gm_slab_off;
 static U hw_gm_pages_addr[HW_PG_COUNT];
+static U hw_gm_picker_addr[HW_PG_COUNT];
+static U hw_gm_picker_row[HW_PG_COUNT];
+static U hw_gm_picker_cursor;
 static U hw_gm_title_ring[HW_GM_TITLE_RING];
 static U hw_gm_title_idx;
 
@@ -61,14 +64,6 @@ static U hw_gm_row_idx;
 
 static U hw_gm_int_arr;
 static U hw_gm_pct_arr;
-static U hw_gm_cat_arr[CATEGORIES];
-static U hw_gm_cat_str[CATEGORIES][CAP + 1];
-static U hw_gm_parent_arr;
-static U hw_gm_parent_none;
-static U hw_gm_parent_self;
-static U hw_gm_parent_loop;
-static U hw_gm_parent_synced = CAP + 1;
-static bool hw_gm_catalog_synced;
 
 static void (*hw_opt_redraw_orig)(U);
 static void (*hw_opt_forgame_orig)(U);
@@ -157,43 +152,40 @@ static void hw_game_menu_refresh(void) {
     }
 }
 
-static void hw_gm_sync_parent_arr(void);
-
-static void hw_gm_sync_catalog_labels(void) {
-    if (!hw_gm_slab || hw_gm_catalog_synced || !active) return;
-    hw_gm_catalog_synced = true;
-    for (U k = 0; k < CATEGORIES; ++k) {
-        U cnt = rows[k] + 1u;
-        for (U j = 1u; j < cnt && j <= CAP; ++j) {
-            const char *nm = labels[k][j] ? labels[k][j] : "原版外观";
-            U s = hw_gm_store_str(nm, 80u);
-            if (!s) s = hw_gm_cat_str[k][0];
-            hw_gm_cat_str[k][j] = s;
-            AT(hw_gm_cat_arr[k] + j * 4u) = s;
-        }
-    }
-    hw_gm_parent_synced = CAP + 1;
-    hw_gm_sync_parent_arr();
+static bool hw_gm_list_row(const Row *r) {
+    return r->kind == ROW_LABELS && (r->flags & ROW_LIST) && r->labels && r->label_count >= 2;
 }
 
-static void hw_gm_sync_parent_arr(void) {
-    if (!hw_gm_parent_arr) return;
-    if (hw_gm_parent_synced == edit_look) return;
-    hw_gm_parent_synced = edit_look;
-    AT(hw_gm_parent_arr) = hw_gm_parent_none;
-    for (U j = 1; j <= rows[0]; ++j) {
-        U id = ids[0][j];
-        U ptr = valid_parent(edit_look, id) ? hw_gm_cat_str[0][j]
-              : (id == edit_look ? hw_gm_parent_self : hw_gm_parent_loop);
-        AT(hw_gm_parent_arr + j * 4u) = ptr;
+// Use an API v6 child page instead of the hub's left/right value editor.
+// One wildcard child is shared by the list rows of each parent page.
+static bool hw_gm_picker_source(U user, U lang, Row *r) {
+    if (user < HW_PG_COUNT || user >= 2 * HW_PG_COUNT) return false;
+    U parent = user - HW_PG_COUNT;
+    return row(hw_gm_page_opt(parent), lang, hw_gm_picker_row[parent], r) &&
+           hw_gm_list_row(r) && !(r->flags & ROW_DISABLED);
+}
+
+static bool hw_gm_picker_choice(const Row *r, U index) {
+    return index < r->label_count &&
+           (r->labels != parent_labels || index == 0 || valid_parent(edit_look, ids[0][index]));
+}
+
+static const char *hw_gm_picker_category(const Row *r, U index) {
+    if (!index) return "";
+    for (U k = 0; k < CATEGORIES; ++k) {
+        if (r->labels == labels[k] || (k == 0 && r->labels == parent_labels))
+            return looks[ids[k][index]].category;
     }
+    return "";
 }
 
 static void hw_gm_title_cb(Cpu *c) {
     Cpu *prev = ctx_cpu;
     ctx_cpu = c;
-    Opt *opt = hw_gm_page_opt(c->r[0]);
-    const char *s = opt ? title(opt, 0) : "猎人衣橱";
+    U user = c->r[0];
+    Opt *opt = hw_gm_page_opt(user);
+    Row r;
+    const char *s = opt ? title(opt, 0) : hw_gm_picker_source(user, 0, &r) ? r.name : "猎人衣橱";
     U slot = hw_gm_title_ring[hw_gm_title_idx++ % HW_GM_TITLE_RING];
     hw_gm_put_utf8(slot, s, 128u);
     c->r[0] = slot;
@@ -203,11 +195,17 @@ static void hw_gm_title_cb(Cpu *c) {
 static void hw_gm_rows_fn_cb(Cpu *c) {
     Cpu *prev = ctx_cpu;
     ctx_cpu = c;
-    Opt *opt = hw_gm_page_opt(c->r[0]);
+    U user = c->r[0];
+    Opt *opt = hw_gm_page_opt(user);
     U n = 0;
     if (opt) {
         Row r;
         while (n < 32u && row(opt, 0, n, &r)) n++;
+    } else if (user >= HW_PG_COUNT && user < 2 * HW_PG_COUNT) {
+        Row r;
+        hw_gm_picker_row[user - HW_PG_COUNT] = c->r[1];
+        hw_gm_picker_cursor = 0;
+        if (hw_gm_picker_source(user, 0, &r)) n = r.label_count;
     }
     c->r[0] = n ? n : 1u;
     ctx_cpu = prev;
@@ -219,17 +217,48 @@ static void hw_gm_row_cb(Cpu *c) {
     U user = c->r[0], lang = c->r[1], idx = c->r[2], out_ptr = c->r[3];
     Opt *opt = hw_gm_page_opt(user);
     Row r = {0};
-    if (!opt || !hw_gm_valid_ptr(out_ptr) || !row(opt, lang, idx, &r)) {
+    if (!hw_gm_valid_ptr(out_ptr)) {
         c->r[0] = 0u;
         ctx_cpu = prev;
         return;
     }
 
     HwGmRowSlot *s = &hw_gm_row_ring[hw_gm_row_idx++ % HW_GM_ROW_RING];
+    const char *val_override = NULL;
+    char picker_help[384];
+    char tmp_buf[384];
+    if (!opt) {
+        Row source;
+        if (hw_gm_picker_source(user, lang, &source) && idx < source.label_count) {
+            U parent = user - HW_PG_COUNT;
+            bool valid = hw_gm_picker_choice(&source, idx);
+            const char *category = hw_gm_picker_category(&source, idx);
+            U slot=menu_preview_slot(hw_gm_page_opt(parent),hw_gm_picker_row[parent]);
+            snprintf(picker_help, sizeof picker_help, "%s%s%s\n%s",
+                     category, *category ? " / " : "", source.labels[idx],
+                     valid ? (slot ? "上下预览，A 保存，B 返回。" : "确认应用，B 返回。") : "此项不可选。");
+            r = (Row){source.labels[idx], picker_help, NULL, 0, ROW_ACTION, .flags = valid ? 0 : ROW_DISABLED};
+            if (idx == get(hw_gm_page_opt(parent), hw_gm_picker_row[parent])) val_override = "当前";
+        } else if (idx == 0) {
+            r = (Row){"暂无可选外观", "按 B 返回。", NULL, 0, ROW_ACTION, .flags = ROW_DISABLED};
+        } else {
+            c->r[0] = 0u;
+            ctx_cpu = prev;
+            return;
+        }
+    } else if (!row(opt, lang, idx, &r)) {
+        c->r[0] = 0u;
+        ctx_cpu = prev;
+        return;
+    } else if (hw_gm_picker_addr[user] && hw_gm_list_row(&r)) {
+        U value = get(opt, idx);
+        val_override = value < r.label_count ? r.labels[value] : NULL;
+        r.kind = ROW_PAGE;
+        r.labels = NULL;
+        r.label_count = 0;
+    }
     const char *t_str = r.name ? r.name : "";
     const char *h_str = r.help ? r.help : "";
-    const char *val_override = NULL;
-    char tmp_buf[384];
 
     if (opt == &reset_page && idx == 1u && reset_result != RESET_IDLE) {
         val_override = reset_message(reset_result);
@@ -241,7 +270,8 @@ static void hw_gm_row_cb(Cpu *c) {
         h_str = tmp_buf;
     }
 
-    hw_gm_put_utf8(s->title, t_str, 128u);
+    if (opt) hw_gm_put_utf8(s->title, t_str, 128u);
+    else game_text(G2H(s->title), 128u, t_str, 32u);
     hw_gm_put_utf8(s->hint, h_str, 384u);
 
     MohRow14 out;
@@ -256,7 +286,8 @@ static void hw_gm_row_cb(Cpu *c) {
         const char *rv = val_override ? val_override
                        : (r.labels && r.label_count >= 1u && r.labels[0]) ? r.labels[0] : "";
         if (rv[0]) {
-            hw_gm_put_utf8(s->val, rv, 128u);
+            if (val_override && opt && r.kind == ROW_PAGE) game_text(G2H(s->val), 128u, rv, 12u);
+            else hw_gm_put_utf8(s->val, rv, 128u);
             AT(s->val_ptr) = s->val;
             out.labels = s->val_ptr;
             out.count = 1u;
@@ -284,28 +315,13 @@ static void hw_gm_row_cb(Cpu *c) {
     } else if (r.kind == ROW_LABELS && r.labels && r.label_count >= 1u) {
         out.kind = 0u;
         out.flags = disabled ? 6u : 2u;
-        U matched_cat = CATEGORIES;
-        for (U k = 0; k < CATEGORIES; ++k) {
-            if (r.labels == labels[k]) { matched_cat = k; break; }
+        U cnt = r.label_count <= HW_GM_INLINE_CAP ? r.label_count : HW_GM_INLINE_CAP;
+        for (U j = 0; j < cnt; ++j) {
+            hw_gm_put_utf8(s->inline_str[j], r.labels[j] ? r.labels[j] : "", 48u);
+            AT(s->inline_ptr[j]) = s->inline_str[j];
         }
-        if (matched_cat < CATEGORIES) {
-            hw_gm_sync_catalog_labels();
-            out.labels = hw_gm_cat_arr[matched_cat];
-            out.count = rows[matched_cat] + 1u;
-        } else if (r.labels == parent_labels) {
-            hw_gm_sync_catalog_labels();
-            hw_gm_sync_parent_arr();
-            out.labels = hw_gm_parent_arr;
-            out.count = rows[0] + 1u;
-        } else {
-            U cnt = r.label_count <= HW_GM_INLINE_CAP ? r.label_count : HW_GM_INLINE_CAP;
-            for (U j = 0; j < cnt; ++j) {
-                hw_gm_put_utf8(s->inline_str[j], r.labels[j] ? r.labels[j] : "", 48u);
-                AT(s->inline_ptr[j]) = s->inline_str[j];
-            }
-            out.labels = s->inline_ptr[0];
-            out.count = cnt;
-        }
+        out.labels = s->inline_ptr[0];
+        out.count = cnt;
     } else {
         out.kind = 3u;
         out.flags = 4u;
@@ -345,13 +361,24 @@ static void hw_gm_save_cb(Cpu *c) {
 static void hw_gm_open_cb(Cpu *c) {
     Cpu *prev = ctx_cpu;
     ctx_cpu = c;
-    Opt *opt = hw_gm_page_opt(c->r[0]);
+    U user = c->r[0], index = c->r[1];
+    Opt *opt = hw_gm_page_opt(user);
     if (opt) {
         if (opt == &main_menu && c->r[1] == RESET_ROW) reset_result = RESET_IDLE;
         page_action(opt, c->r[1]);
-        if (pending_save) config(true);
-        if (hw_gm_valid_ptr(hw_opt_win)) BYTE(hw_opt_win + 0x78u) |= 1u;
+    } else {
+        Row r;
+        if (hw_gm_picker_source(user, 0, &r) && hw_gm_picker_choice(&r, index)) {
+            U parent = user - HW_PG_COUNT;
+            Opt *page = hw_gm_page_opt(parent);
+            U origin = hw_gm_picker_row[parent];
+            set_menu_hover(0,0);
+            hw_gm_picker_cursor=index;
+            if (index != get(page, origin)) choose(page, origin, index);
+        }
     }
+    if (pending_save) config(true);
+    hw_game_menu_refresh();
     ctx_cpu = prev;
 }
 
@@ -390,26 +417,6 @@ static bool hw_gm_build_slab(void) {
         snprintf(b, sizeof b, "%u%%", j + 1u);
         AT(hw_gm_pct_arr + j * 4u) = hw_gm_store_str(b, 16u);
     }
-
-    /* Pre-allocate fixed pointer arrays so registration can happen on frame 1
-       (before Purple-lib closes its registration window). Strings are allocated
-       lazily when catalog discovery completes. */
-    for (U k = 0; k < CATEGORIES; ++k) {
-        U stock = hw_gm_store_str("原版外观", 32u);
-        hw_gm_cat_arr[k] = hw_gm_alloc((CAP + 1u) * 4u, 4u);
-        for (U j = 0; j <= CAP; ++j) {
-            hw_gm_cat_str[k][j] = stock;
-            AT(hw_gm_cat_arr[k] + j * 4u) = stock;
-        }
-    }
-
-    hw_gm_parent_none = hw_gm_store_str("不引用", 32u);
-    hw_gm_parent_self = hw_gm_store_str("本套（不可引用）", 48u);
-    hw_gm_parent_loop = hw_gm_store_str("循环（不可引用）", 48u);
-    hw_gm_parent_arr = hw_gm_alloc((CAP + 1u) * 4u, 4u);
-    hw_gm_parent_synced = CAP + 1;
-    hw_gm_catalog_synced = false;
-    hw_gm_sync_catalog_labels();
 
     return hw_gm_slab_off <= HW_GM_SLAB_SIZE;
 }
@@ -467,22 +474,22 @@ static void hw_gm_try_register(Cpu *c) {
         return;
     }
 
-    static const struct { int parent; U parent_row; U static_rows; } meta[HW_PG_COUNT] = {
-        { -1,            0u,                MAIN_COUNT    }, // HW_PG_MAIN
-        { HW_PG_MAIN,    1u,                4u            }, // HW_PG_PARTY
-        { HW_PG_MAIN,    2u,                14u           }, // HW_PG_GUNS
-        { HW_PG_MAIN,    3u,                CAT_SLOTS     }, // HW_PG_CATS
-        { HW_PG_MAIN,    4u,                PROFILE_COUNT }, // HW_PG_PROFILE
-        { HW_PG_MAIN,    5u,                3u            }, // HW_PG_ROOM
-        { HW_PG_MAIN,    6u,                SETTING_COUNT }, // HW_PG_SETTINGS
-        { HW_PG_MAIN,    7u,                2u            }, // HW_PG_RESET
-        { HW_PG_SETTINGS, WEAPON_MOUNT,     14u           }, // HW_PG_MOUNTS
-        { HW_PG_SETTINGS, ABOUT,            2u            }, // HW_PG_ABOUT
-        { HW_PG_PROFILE, FIRST_RULE + 0u,   9u            }, // HW_PG_RULE0 (LOW_HP)
-        { HW_PG_PROFILE, FIRST_RULE + 1u,   8u            }, // HW_PG_RULE1
-        { HW_PG_PROFILE, FIRST_RULE + 2u,   8u            }, // HW_PG_RULE2
-        { HW_PG_PROFILE, FIRST_RULE + 3u,   8u            }, // HW_PG_RULE3
-        { HW_PG_PROFILE, FIRST_RULE + 4u,   8u            }, // HW_PG_RULE4
+    static const struct { int parent; U parent_row, static_rows; bool has_picker; } meta[HW_PG_COUNT] = {
+        [HW_PG_MAIN]     = {-1,             0,              MAIN_COUNT,    true},
+        [HW_PG_PARTY]    = {HW_PG_MAIN,     1,              4,             true},
+        [HW_PG_GUNS]     = {HW_PG_MAIN,     2,              14,            true},
+        [HW_PG_CATS]     = {HW_PG_MAIN,     3,              CAT_SLOTS,     true},
+        [HW_PG_PROFILE]  = {HW_PG_MAIN,     4,              PROFILE_COUNT, true},
+        [HW_PG_ROOM]     = {HW_PG_MAIN,     5,              3,             true},
+        [HW_PG_SETTINGS] = {HW_PG_MAIN,     6,              SETTING_COUNT, false},
+        [HW_PG_RESET]    = {HW_PG_MAIN,     7,              2,             false},
+        [HW_PG_MOUNTS]   = {HW_PG_SETTINGS, WEAPON_MOUNT,   14,            true},
+        [HW_PG_ABOUT]    = {HW_PG_SETTINGS, ABOUT,          2,             false},
+        [HW_PG_RULE0]    = {HW_PG_PROFILE,  FIRST_RULE,     9,             true},
+        [HW_PG_RULE1]    = {HW_PG_PROFILE,  FIRST_RULE + 1, 8,             true},
+        [HW_PG_RULE2]    = {HW_PG_PROFILE,  FIRST_RULE + 2, 8,             true},
+        [HW_PG_RULE3]    = {HW_PG_PROFILE,  FIRST_RULE + 3, 8,             true},
+        [HW_PG_RULE4]    = {HW_PG_PROFILE,  FIRST_RULE + 4, 8,             true},
     };
 
     for (U i = 0; i < HW_PG_COUNT; ++i) {
@@ -506,6 +513,19 @@ static void hw_gm_try_register(Cpu *c) {
             return;
         }
     }
+    for (U i = 0; i < HW_PG_COUNT; ++i) {
+        if (!meta[i].has_picker) continue;
+        U addr = hw_gm_alloc(sizeof(MohPage15), 4u);
+        if (!addr) return;
+        MohPage15 picker = {
+            .size = sizeof picker, .user = HW_PG_COUNT + i, .title = cb_title,
+            .rows = 1u, .row = cb_row, .save = cb_save, .open = cb_open,
+            .parent = hw_gm_pages_addr[i], .parentRow = MOH_ANY_ROW, .rowsFn = cb_rfn,
+        };
+        memcpy(G2H(addr), &picker, sizeof picker);
+        if (hw_gm_call1(c, hw_gm_add_fn, addr)) hw_gm_picker_addr[i] = addr;
+        else LOG("in-game outfit picker unavailable for page %u (%s)", i, backend ? backend : "?");
+    }
 
     snprintf(game_menu_backend, sizeof game_menu_backend, "%s", backend ? backend : "unknown");
     game_menu_ready = true;
@@ -517,18 +537,33 @@ static void hw_gm_tick_hle(Cpu *c) {
     if (!hw_gm_init_done) {
         hw_gm_try_register(c);
     }
-    if (active && !hw_gm_catalog_synced) {
-        hw_gm_sync_catalog_labels();
-    }
     if (game_menu_ready && hw_gm_shown_fn) {
         bool any = false;
+        U picker = HW_PG_COUNT;
         for (U i = 0; i < HW_PG_COUNT; ++i) {
+            if (hw_gm_picker_addr[i] && hw_gm_call1(c, hw_gm_shown_fn, hw_gm_picker_addr[i])) {
+                picker = i;
+                any = true;
+                break;
+            }
             if (hw_gm_call1(c, hw_gm_shown_fn, hw_gm_pages_addr[i])) {
                 any = true;
                 break;
             }
         }
         game_menu_open = any;
+        if (picker == HW_PG_COUNT) set_menu_hover(0,0);
+        // The shared host and Purple-lib use the same GU Options window cursor.
+        else if (moh_sane(hw_opt_win) && AT(hw_opt_win+WIN_STATE)==UI_BROWSE) {
+            U index=moh_cursor(hw_opt_win);
+            if (index!=hw_gm_picker_cursor) {
+                hw_gm_picker_cursor=index;
+                Row r;
+                if (hw_gm_picker_source(HW_PG_COUNT+picker,0,&r) && hw_gm_picker_choice(&r,index))
+                    preview_menu_choice(hw_gm_page_opt(picker),hw_gm_picker_row[picker],index);
+                else set_menu_hover(0,0);
+            }
+        }
     }
     if (hw_gm_upd_prev) dispatch_fn(c, hw_gm_upd_prev);
     else if (original_fn) original_fn(c, GU(0x3da8fcu));
@@ -568,6 +603,7 @@ static bool install_game_menu(void) {
 }
 
 static void hw_game_menu_shutdown(void) {
+    set_menu_hover(0,0);
     if (hw_gm_tick_installed && hook_get && hook_set) {
         U addr = GU(0x3da8fcu);
         if (hw_gm_upd_inst && hook_get(addr) == hw_gm_upd_inst)

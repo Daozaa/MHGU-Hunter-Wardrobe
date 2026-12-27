@@ -76,7 +76,7 @@ static void plugin_frame(float dt){
     U look=k<15?weapons[k]:0;
     if(!run_plugins || !with_plugin[look] || !b->file[7] || b->file[7]!=looks[look].part[0])look=0;
     U outfit=a?player_look():0,suit=0;
-    if(run_outfit_plugins && with_plugin[outfit])
+    if(run_outfit_plugins && with_plugin[outfit] && (__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE)>>16)!=MENU_HUNTER)
         for(U j=0;j<5;j++)if(b->file[j] && b->file[j]==looks[outfit].part[j])suit=owner[outfit];
     U id=owner[look];
     if(old_actor!=a || old_look!=look || old_suit!=suit || old_card!=card){

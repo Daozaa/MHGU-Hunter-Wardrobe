@@ -71,6 +71,18 @@ static U owner[CAP + 1];
 static U count, choices[4], weapons[15], keys = 1, run_plugins = 1, run_outfit_plugins = 1;
 static U hide_sheathed, waist_keys = 1, preview_keys = 1;
 static U cats[CAT_SLOTS], attendants[2];
+// One pending menu preview. Keep it separate from all saved selections.
+enum { MENU_HUNTER = 1, MENU_WEAPON = MENU_HUNTER + 4, MENU_CAT = MENU_WEAPON + 15,
+       MENU_ATTENDANT = MENU_CAT + CAT_SLOTS };
+static U menu_hover;
+static U menu_look(U slot, U saved){
+    U hover=__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
+    return (hover>>16)==slot?(hover&0xffffu):saved;
+}
+static U weapon_look(U kind){return menu_look(MENU_WEAPON+kind,weapons[kind]);}
+static U attendant_look(U slot){
+    return menu_look(MENU_ATTENDANT+slot,__atomic_load_n(&attendants[slot],__ATOMIC_ACQUIRE));
+}
 static bool waist_hidden[CAP + 1];
 enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };

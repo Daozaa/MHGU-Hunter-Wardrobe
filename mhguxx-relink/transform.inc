@@ -90,7 +90,7 @@ static U form_effect(const Form *before, const Form *after) {
     return ref.rule ? rule_effect(ref) : look_effect(after->look);
 }
 static U player_look(void) { return displayed.look; }
-static U hunter_look(U m) { return m ? choices[m] : player_look(); }
+static U hunter_look(U m) { return m ? menu_look(MENU_HUNTER+m,choices[m]) : player_look(); }
 static bool current_waist_hidden(void) {
     return displayed.hidden && looks[displayed.look].part[WAIST];
 }
@@ -179,29 +179,44 @@ static void apply_conditions(Form *form, U start, U life, U maximum, bool brave)
     }
 }
 static void resolve_form(void) {
-    U start = preview_mode ? edit_look : choices[0];
+    U hover = __atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
+    bool hovering_player = (hover >> 16) == MENU_HUNTER;
+    U start = hovering_player ? (hover & 0xffffu) : preview_mode ? edit_look : choices[0];
     Form form = {.look = start, .base_id = start, .hidden = waist_hidden[start]};
-    if (in_quest || preview_mode > PREVIEW_NORMAL)
-        apply_rule(&form, rule_for(start,QUEST_START));
-    if (preview_mode >= PREVIEW_FIRST) {
-        apply_faints(&form, start, preview_mode - PREVIEW_FIRST + 1, true);
-    } else if (preview_mode) {
-        bool low = preview_mode == PREVIEW_HP || preview_mode == PREVIEW_BOTH;
-        bool brave = preview_mode == PREVIEW_VALOR || preview_mode == PREVIEW_BOTH;
-        apply_conditions(&form, start, low ? preview_hp : 0, 100, brave);
-    } else if (in_quest) {
-        apply_faints(&form, start, faints, false);
-        if (!fainting && hp)
-            apply_conditions(&form, start, hp, max_hp, valor_active);
+    if (!hovering_player) {
+        if (in_quest || preview_mode > PREVIEW_NORMAL)
+            apply_rule(&form, rule_for(start,QUEST_START));
+        if (preview_mode >= PREVIEW_FIRST) {
+            apply_faints(&form, start, preview_mode - PREVIEW_FIRST + 1, true);
+        } else if (preview_mode) {
+            bool low = preview_mode == PREVIEW_HP || preview_mode == PREVIEW_BOTH;
+            bool brave = preview_mode == PREVIEW_VALOR || preview_mode == PREVIEW_BOTH;
+            apply_conditions(&form, start, low ? preview_hp : 0, 100, brave);
+        } else if (in_quest) {
+            apply_faints(&form, start, faints, false);
+            if (!fainting && hp)
+                apply_conditions(&form, start, hp, max_hp, valor_active);
+        }
     }
     bool changed = form.look != displayed.look || form.hidden != displayed.hidden;
-    if (changed) next_effect = form_effect(&displayed,&form);
+    if (changed) next_effect = hovering_player ? FX_OFF : form_effect(&displayed,&form);
     displayed = form;
     if (changed) {
         revision++;
         LOG("form base=%u look=%u hidden=%u hp=%u/%u valor=%u faints=%u preview=%u",
             start,form.look,current_waist_hidden(),hp,max_hp,valor_active,faints,preview_mode);
     }
+}
+static void set_menu_hover(U slot,U look){
+    U value=(slot<<16)|look;
+    if(value==__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE))return;
+    U previous=__atomic_exchange_n(&menu_hover,value,__ATOMIC_ACQ_REL);
+    if(slot==MENU_HUNTER || (previous>>16)==MENU_HUNTER){
+        resolve_form();
+        next_effect=FX_OFF;
+    }
+    if(slot)LOG("menu preview slot=%u look=%u",slot,look);
+    else LOG("menu preview cleared");
 }
 static void stop_preview(void) {
     if (preview_mode) {

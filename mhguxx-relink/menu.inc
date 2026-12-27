@@ -9,6 +9,20 @@ static U ids[CATEGORIES][CAP + 1], rows[CATEGORIES];
 static const char *weapon_names[] = {"大剑", "片手剑", "大锤", "长枪", "重弩",   "轻弩",   "太刀",
                                      "斩斧", "铳枪",   "弓",   "双剑", "狩猎笛", "操虫棍", "盾斧"};
 static U kind_at(U i) { return i + (i >= 5); }
+static U menu_preview_slot(const Opt *page,U row){
+    if(page==&main_menu && !row)return MENU_HUNTER;
+    if(page==&party && row<4)return MENU_HUNTER+row;
+    if(page==&guns && row<14)return MENU_WEAPON+kind_at(row);
+    if(page==&cat_page && row<CAT_SLOTS)return MENU_CAT+row;
+    if(page==&room_page && row<2 && room_live)return MENU_ATTENDANT+row;
+    return 0;
+}
+static void preview_menu_choice(const Opt *page,U row,U value){
+    U slot=menu_preview_slot(page,row);
+    U category=page==&guns?kind_at(row)+1:page==&cat_page || (page==&room_page && row==1)?PALICO:0;
+    if(slot && value<=rows[category])set_menu_hover(slot,ids[category][value]);
+    else set_menu_hover(0,0);
+}
 // Keep HWC2 at 84 bytes. Use spare flag bits for the first seven classes,
 // and the unused w05 choice for the rest. Dual blades need 17 choices.
 static void mount_config(U *data, bool write) {
@@ -118,7 +132,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.0.0",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v3.0.1",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
