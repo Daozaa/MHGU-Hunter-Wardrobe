@@ -243,7 +243,7 @@ static void capture_selection(U actor,U look,U k,U weapon,U mode,bool card,bool 
            (!card && BYTE(actor+0x114c)?HW_DRAWN:0) |
            (current_waist_hidden()?HW_WAIST_HIDDEN:0) |
            (waiting?HW_SWITCHING:0) | (with_plugin[weapon]?HW_LEGACY_NRO:0) |
-           (hide_sheathed?HW_HIDE_SHEATHED:0) | (m?HW_EXPRESSION:0) | (m && m->voice?HW_VOICE:0);
+           (visible_weapon_mode()?HW_HIDE_SHEATHED:0) | (m?HW_EXPRESSION:0) | (m && m->voice?HW_VOICE:0);
     HwSelectionV1 v={.size=sizeof v,.abi=1,.flags=bits,.weapon_kind=k<15 && k!=5?k:UINT32_MAX,
         .weapon_model=weapon?looks[weapon].model:UINT32_MAX,.weapon_key=looks[weapon].id,
         .outfit_key=looks[look].id,.mount_mode=mode};
@@ -374,7 +374,7 @@ static void visible_part(U part, U context) {
                 return;
         }
     }
-    U hw_mode = __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
+    U hw_mode = visible_weapon_mode();
     if (!update_parts_orig && hw_mode && AT(part) == GU(0x1752088)) {
         U a = AT(part + 0x30);
         if ((member(a) == 0 || save_preview(a)) && (hw_mode == HIDE_WEAP_ALWAYS || !BYTE(a + 0x114c)) &&

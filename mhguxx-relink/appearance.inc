@@ -23,7 +23,7 @@ static U cat_request(U actor, U slot, U number) {
     U piece = slot == 11;
     cat->number[piece] = number;
     cat->requested[piece] = true;
-    cat->file[piece] = looks[menu_look(MENU_CAT+i,cats[i])].part[piece * 4];
+    cat->file[piece] = looks[cat_look(i)].part[piece * 4];
     LOG("palico %u part=%u model=%u file=%u",i+1,piece*4,number,cat->file[piece]);
     return cat->file[piece];
 }
@@ -34,7 +34,7 @@ static void update_cat(U actor) {
     CatBinding *cat = cat_bindings + i;
     for (U j = 0; j < 2; ++j) {
         U slot = j * 4;
-        if (!cat->requested[j] || cat->file[j] == looks[menu_look(MENU_CAT+i,cats[i])].part[slot])
+        if (!cat->requested[j] || cat->file[j] == looks[cat_look(i)].part[slot])
             continue;
         U part = AT(actor + 0x2384 + 4 * slot);
         if (part && AT(part + 0x1378) <= 1)

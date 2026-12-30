@@ -34,6 +34,48 @@ static void initialize_catalog(void){
     LOG("in-game options ready=%u backend=%s",game_menu_ready,game_menu_ready?game_menu_backend:"none");
     LOG("active, looks=%u",count);
 }
+// Poll on the game thread only. Never hold a peer's table across frames.
+static RmNativeQueryInterfaceFn ft_resolve;
+static void poll_editor(void){
+    U state=0;
+    if(ft_resolve && !shown() && !in_quest && !was_card &&
+       (!count || (selection_live && frame-local_frame<=3))){
+        RmInterfaceQuery q={sizeof q,1,"free-transmog","transmog.editor",1,sizeof(FtEditorService)};
+        const FtEditorService *svc=(const FtEditorService *)ft_resolve(&q);
+        if(svc && svc->header.size>=sizeof *svc && svc->header.abi==1 && svc->state){
+            U s=svc->state();
+            if((s&FT_OPEN) && !(s&~(FT_OPEN|FT_ARMOR|FT_WEAPON|FT_CAT_1|FT_CAT_2)))state=s;
+        }
+    }
+    if(state==ft_editor)return;
+    if((state^ft_editor)&(FT_ARMOR|FT_WEAPON)){
+        next_effect=FX_OFF;
+        ++revision;
+    }
+    ft_editor=state;
+    LOG("transmog.editor v1 mask=%x",state);
+}
+static int hw_coverage_v1(HwCoverageV1 *out,U capacity){
+    if(!out || capacity<sizeof *out)return -1;
+    *out=(HwCoverageV1){.size=sizeof *out,.abi=1,.weapon_kind=UINT32_MAX};
+    if(!active)return 0;
+    out->hide_mode=visible_weapon_mode();
+    if(!selection_live || frame-local_frame>3)return 0;
+    U k=selection.weapon_kind;
+    out->flags=selection.flags;
+    out->weapon_kind=k;
+    U look=player_look();
+    for(U i=0;i<5;i++)if(looks[look].part[i])out->hunter_mask|=1u<<i;
+    if(k<15 && weapon_look(k))out->hunter_mask|=1u<<7;
+    if((ft_editor&FT_ARMOR) && displayed.look)out->suspended|=FT_ARMOR;
+    if((ft_editor&FT_WEAPON) && k<15 && (weapons[k] || hide_sheathed))out->suspended|=FT_WEAPON;
+    for(U i=0;i<CAT_SLOTS;i++){
+        U cat=cat_look(i);
+        out->palico_mask[i]=(looks[cat].part[0]?1u:0)|(looks[cat].part[4]?16u:0);
+        if((ft_editor&(FT_CAT_1<<i)) && cats[i])out->suspended|=FT_CAT_1<<i;
+    }
+    return 1;
+}
 static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     (void)a;(void)u;(void)event;
     static bool started;
@@ -58,6 +100,7 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
         }
     }
     if((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame%180)))config(true);
+    poll_editor();
     expression_update(dt);
     plugin_frame((float)dt);
     // Drop sidecars when the local hunter has left the scene.
@@ -72,12 +115,14 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
 RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name,U abi){
     static const PanelControls panel={{sizeof panel,1},hw_close_panel_v1};
     static const HwSelectionService selection_api={{sizeof selection_api,1},hw_query_v1};
+    static const HwCoverageService coverage_api={{sizeof coverage_api,1},hw_coverage_v1};
     static const HwAssetService assets={
         {sizeof assets,HW_ASSET_INTERFACE_ABI},hw_asset_visit_v2,hw_asset_read_v1
     };
     if(!api || abi!=1 || !name)return NULL;
     if(!strcmp(name,"settings.panel"))return &panel.header;
     if(!strcmp(name,"wardrobe.selection"))return &selection_api.header;
+    if(!strcmp(name,"wardrobe.coverage"))return &coverage_api.header;
     if(!strcmp(name,HW_ASSET_INTERFACE))return &assets.header;
     return NULL;
 }
@@ -92,6 +137,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
         strcpy(error_text,"Unsupported GU build. Expected GU 1.4.0");return -1;
     }
     pad_state=(void*)host_symbol("input_npad_state");
+    ft_resolve=(RmNativeQueryInterfaceFn)host_symbol("rm_native_query_interface");
 #define RESOLVE(v,n) if(!(v=(void*)host_symbol(n))){strcpy(error_text,"Relink missing " n);return -1;}
     RESOLVE(register_hle,"hle_register")
     RESOLVE(hook_get,"fnhook_get")

@@ -18,7 +18,7 @@ static bool hw_sane_ptr(U p) {
 }
 
 static uint16_t hw_compute_weapon_mask(U player) {
-    U mode = __atomic_load_n(&hide_sheathed, __ATOMIC_RELAXED);
+    U mode = visible_weapon_mode();
     if (!hw_sane_ptr(player)) return 0;
     U vtbl = AT(player);
     if (!hw_sane_ptr(vtbl)) return 0;

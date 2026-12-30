@@ -352,7 +352,7 @@ static void controls(void) {
     U press=held&~previous;
     previous=held;
     bool lb=pad_state?!!(held & (1u<<6)):rm.input_down(api,0x2009);
-    if (!rows[0] || !lb || shown())
+    if (!rows[0] || !lb || shown() || (ft_editor & FT_OPEN))
         return;
     if (card_open && frame - card_frame <= 2 && (!preview_actor || frame - preview_frame > 2))
         return;

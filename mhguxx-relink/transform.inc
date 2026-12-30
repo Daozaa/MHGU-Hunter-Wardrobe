@@ -89,10 +89,10 @@ static U form_effect(const Form *before, const Form *after) {
     if ((!ref.rule || leaving) && old.rule) ref=old;
     return ref.rule ? rule_effect(ref) : look_effect(after->look);
 }
-static U player_look(void) { return displayed.look; }
+static U player_look(void) { return ft_editor & FT_ARMOR ? 0 : displayed.look; }
 static U hunter_look(U m) { return m ? menu_look(MENU_HUNTER+m,choices[m]) : player_look(); }
 static bool current_waist_hidden(void) {
-    return displayed.hidden && looks[displayed.look].part[WAIST];
+    return displayed.hidden && looks[player_look()].part[WAIST];
 }
 static U threshold(U id) {
     return profiles[id].threshold ? profiles[id].threshold : DEFAULT_THRESHOLD;
@@ -256,6 +256,10 @@ static void track_hunter(U actor, bool card) {
     // fields. The health HUD at 0x64588c reads the current and max values.
     bool playing = !card && AT(actor) && AT(AT(actor) + 0x1b0) == GU(0x269338);
     bool changed = playing != in_quest || card != was_card;
+    if ((playing || card) && ft_editor) {
+        ft_editor = 0;
+        ++revision;
+    }
     if (changed) {
         in_quest = playing;
         was_card = card;

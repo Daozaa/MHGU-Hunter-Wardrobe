@@ -101,7 +101,17 @@ static U menu_look(U slot, U saved){
     uint64_t hover=__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
     return (hover>>32)==slot?(U)hover:saved;
 }
-static U weapon_look(U kind){return menu_look(MENU_WEAPON+kind,weapons[kind]);}
+// A temporary fitting must never modify the saved outfit/rules/visibility.
+static U ft_editor;
+static U weapon_look(U kind){
+    return ft_editor & FT_WEAPON ? 0 : menu_look(MENU_WEAPON+kind,weapons[kind]);
+}
+static U visible_weapon_mode(void){
+    return ft_editor & FT_WEAPON ? 0 : __atomic_load_n(&hide_sheathed,__ATOMIC_RELAXED);
+}
+static U cat_look(U seat){
+    return ft_editor & (FT_CAT_1<<seat) ? 0 : menu_look(MENU_CAT+seat,cats[seat]);
+}
 static U attendant_look(U slot){
     return menu_look(MENU_ATTENDANT+slot,__atomic_load_n(&attendants[slot],__ATOMIC_ACQUIRE));
 }
