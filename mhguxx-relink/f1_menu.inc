@@ -308,7 +308,7 @@ static void hw_f1_emit_rows(RmUiEmit emit, void *ctx) {
     }
 
     if (f1_page == &about) {
-        hw_f1_emit(emit, ctx, "hw.ab.ver", "版本", "猎人换装 3.2.0", author, RM_UI_ACTION, 0);
+        hw_f1_emit(emit, ctx, "hw.ab.ver", "版本", "猎人换装 3.2.1", author, RM_UI_ACTION, 0);
         hw_f1_emit(emit, ctx, "hw.ab.menu", "菜单状态",
                    game_menu_ready ? "原生菜单 + F1 子菜单" : "F1 原生子菜单",
                    game_menu_ready ? game_menu_backend : "游戏原生菜单不可用，请使用 F1 原生子菜单。",

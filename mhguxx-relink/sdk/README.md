@@ -2,7 +2,7 @@
 
 ## 与自由幻化联调 / Free Transmog integration
 
-Relink 版 3.2.0 保留原有 `wardrobe.selection` v1 和稳定 ID。两个新接口均为可选，只在游戏线程当帧通过 `rm_native_query_interface` 查询和使用，不能跨帧保存表或回调地址。布局以 [wardrobe_api.h](../wardrobe_api.h) 为准。
+Relink 版 3.2.0+ 保留原有 `wardrobe.selection` v1 和稳定 ID。两个新接口均为可选，只在游戏线程当帧通过 `rm_native_query_interface` 查询和使用，不能跨帧保存表或回调地址。布局以 [wardrobe_api.h](../wardrobe_api.h) 为准。
 
 * `hunter-wardrobe` 提供 `wardrobe.coverage` ABI 1。用 `HwCoverageService.query` 读取 36 字节的 `HwCoverageV1`。返回 1 时位 0 至 4 对应身、手、腰、脚、头，位 7 对应武器与鞘，猎虫独立。两个随从席位只用位 0 和 4。显隐 0 关闭、1 收刀隐藏、2 一直隐藏。返回 0 时只参考全局显隐，-1 是参数错误。请求位只反映本帧选择，平滑切换时前一模型可能仍在显示。
 * `free-transmog` 提供 `transmog.editor` ABI 1。调用 `FtEditorService.state()`。位 0 表示管家编辑中，位 1、2、3、4 分别请求试穿防具、武器、随从一和随从二。衣橱在村内暂时让出对应组，以 `suspended` 回报。退出或无接口时还原，不写配置，不改变任务变身规则。
