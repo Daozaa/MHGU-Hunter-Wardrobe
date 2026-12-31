@@ -341,11 +341,15 @@ static void moh_options_run(MohGuestCpu *c) {
     bool swapped = false;
     if (moh_sane(s) && moh_r32(s + 0x58u) == 0u) {
         uint32_t row = moh_r32(s + 0x4cu);
-        if (moh_sm_match(s, row) && moh_sm_ok(s, row) && moh_r32(s + 0x50u) == 1u &&
-            moh_r32(moh_r32(s + 0xb0u) + 12u) == g_moh_gs_title) {
+        if (moh_sm_match(s, row) && moh_sm_ok(s, row)) {
             uint32_t sub = moh_r32(s + 0x34u);
             uint32_t win = moh_sane(sub) ? moh_r32(sub + 0x7cu) : 0u;
-            if (moh_sane(win) && moh_r32(win) == g_moh_ctx.game_base + MOH_VTBL_BASE_OFF) {
+            bool mod_options = moh_r32(s + 0x50u) == 1u &&
+                moh_r32(moh_r32(s + 0xb0u) + 12u) == g_moh_gs_title;
+            // GU can reuse this window after B without calling options_close.
+            // Restore the stock table before the game opens either submenu.
+            if (win == g_moh_win) moh_restore_vtable(s);
+            if (mod_options && moh_sane(win) && moh_r32(win) == g_moh_ctx.game_base + MOH_VTBL_BASE_OFF) {
                 moh_w32(win, g_moh_vptr);
                 g_moh_win = win; g_moh_depth = 0u; g_moh_saved_root_cur = 0u; g_moh_editing = false;
                 swapped = true;

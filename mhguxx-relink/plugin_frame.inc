@@ -72,15 +72,21 @@ static void plugin_frame(float dt){
     Binding *b=card?&preview_binding:bindings;
     if(!a || b->actor!=a || (card?(!card_open || frame-card_frame>1 || a!=preview_actor ||
             frame-preview_frame!=1 || AT(a+0x13c8)!=2 || (BYTE(a+0x13cc)&8)):member(a)!=0))a=0;
+    // A ticket identifies the requested ARC before GU has attached its model.
+    // Legacy hooks can read weapon joints and resources as soon as they run.
+    // Suspend them while GU is rebuilding the actor or its equipment.
+    bool ready=a && !(selection.flags&HW_SWITCHING) &&
+        (AT(a+0x2500)&ACTOR_READY) && AT(a+0x13d0)==3 && !AT(a+0x2480);
     U k=a?weapon_kind(a):15;
-    U look=k<15?weapons[k]:0;
-    if(!run_plugins || !with_plugin[look] || !b->file[7] || b->file[7]!=looks[look].part[0])look=0;
-    U outfit=a?player_look():0,suit=0;
+    U look=ready && k<15 && !(ft_editor & FT_WEAPON)?weapons[k]:0;
+    if(!run_plugins || !with_plugin[look] || !b->file[7] || b->file[7]!=looks[look].part[0] ||
+       model_views[7].actor!=a || model_views[7].file!=b->file[7])look=0;
+    U outfit=ready?player_look():0,suit=0;
     if(run_outfit_plugins && with_plugin[outfit] && (__atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE)>>32)!=MENU_HUNTER)
         for(U j=0;j<5;j++)if(b->file[j] && b->file[j]==looks[outfit].part[j])suit=owner[outfit];
     U id=owner[look];
     if(old_actor!=a || old_look!=look || old_suit!=suit || old_card!=card){
-        if(old_look && a && a==old_actor && card==old_card && old_look!=look && k<15 &&
+        if(ready && old_look && a==old_actor && card==old_card && old_look!=look && k<15 &&
            looks[old_look].weapon==k+1 && owner[old_look]!=suit)
             retire_weapon(a,b,old_look,dt);
         stop_except(id,suit);

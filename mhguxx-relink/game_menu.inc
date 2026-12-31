@@ -239,15 +239,16 @@ static void hw_gm_row_cb(Cpu *c) {
                          1+(source.label_count-1)/PICKER_PAGE_SIZE);
                 r = (Row){name,picker_help,NULL,0,ROW_ACTION,.flags=valid?0:ROW_DISABLED};
             } else {
-            U parent = user - HW_PG_COUNT;
-            bool valid = hw_gm_picker_choice(&source, index);
-            const char *category = hw_gm_picker_category(&source, index);
-            U slot=menu_preview_slot(hw_gm_page_opt(parent),hw_gm_picker_row[parent]);
-            snprintf(picker_help, sizeof picker_help, "%s%s%s\n%s",
-                     category, *category ? " / " : "", source.labels[index],
-                     valid ? (slot ? "上下预览，A 保存，B 返回。" : "确认应用，B 返回。") : "此项不可选。");
-            r = (Row){source.labels[index], picker_help, NULL, 0, ROW_ACTION, .flags = valid ? 0 : ROW_DISABLED};
-            if (index == get(hw_gm_page_opt(parent), hw_gm_picker_row[parent])) val_override = "当前";
+                U parent = user - HW_PG_COUNT;
+                Opt *page = hw_gm_page_opt(parent);
+                U origin = hw_gm_picker_row[parent];
+                bool valid = hw_gm_picker_choice(&source, index);
+                const char *category = hw_gm_picker_category(&source, index);
+                snprintf(picker_help, sizeof picker_help, "%s%s%s\n%s",
+                         category, *category ? " / " : "", source.labels[index],
+                         valid ? (menu_preview_slot(page, origin) ? "上下预览，A 保存，B 返回。" : "确认应用，B 返回。") : "此项不可选。");
+                r = (Row){source.labels[index], picker_help, NULL, 0, ROW_ACTION, .flags = valid ? 0 : ROW_DISABLED};
+                val_override = picker_value(page, origin, index);
             }
         } else if (idx == 0) {
             r = (Row){"暂无可选外观", "按 B 返回。", NULL, 0, ROW_ACTION, .flags = ROW_DISABLED};
@@ -382,15 +383,16 @@ static void hw_gm_open_cb(Cpu *c) {
             U row_index = index;
             index = picker_index(hw_gm_picker_page, row_index, r.label_count);
             if (picker_turn(&hw_gm_picker_page, row_index, r.label_count)) {
+                set_menu_hover(0,0);
                 hw_gm_picker_cursor = row_index;
                 LOG("outfit picker page=%u", hw_gm_picker_page+1);
             } else if (hw_gm_picker_choice(&r, index)) {
-            U parent = user - HW_PG_COUNT;
-            Opt *page = hw_gm_page_opt(parent);
-            U origin = hw_gm_picker_row[parent];
-            set_menu_hover(0,0);
-            hw_gm_picker_cursor=row_index;
-            if (index != get(page, origin)) choose(page, origin, index);
+                U parent = user - HW_PG_COUNT;
+                Opt *page = hw_gm_page_opt(parent);
+                U origin = hw_gm_picker_row[parent];
+                set_menu_hover(0,0);
+                hw_gm_picker_cursor = row_index;
+                if (index != get(page, origin)) choose(page, origin, index);
             }
         }
     }
@@ -580,6 +582,9 @@ static void hw_gm_tick_hle(Cpu *c) {
                     U choice = picker_index(hw_gm_picker_page, index, r.label_count);
                     if (hw_gm_picker_choice(&r, choice))
                         preview_menu_choice(hw_gm_page_opt(picker),hw_gm_picker_row[picker],choice);
+                    else
+                        set_menu_hover(0,0);
+                    hw_game_menu_refresh();
                 }
             }
         }

@@ -58,6 +58,7 @@ typedef struct {
     RuleRef outfit_rule, waist_rule, stage;
 } Form;
 static Form displayed;
+static U configured_look;
 static U look_effect(U id) {
     return profiles[id].effect ? profiles[id].effect : default_effect;
 }
@@ -182,22 +183,25 @@ static void apply_conditions(Form *form, U start, U life, U maximum, bool brave)
 static void resolve_form(void) {
     uint64_t hover = __atomic_load_n(&menu_hover,__ATOMIC_ACQUIRE);
     bool hovering_player = (hover >> 32) == MENU_HUNTER;
-    U start = hovering_player ? (U)hover : preview_mode ? edit_look : choices[0];
+    U start = preview_mode ? edit_look : choices[0];
     Form form = {.look = start, .base_id = start, .hidden = waist_hidden[start]};
-    if (!hovering_player) {
-        if (in_quest || preview_mode > PREVIEW_NORMAL)
-            apply_rule(&form, rule_for(start,QUEST_START));
-        if (preview_mode >= PREVIEW_FIRST) {
-            apply_faints(&form, start, preview_mode - PREVIEW_FIRST + 1, true);
-        } else if (preview_mode) {
-            bool low = preview_mode == PREVIEW_HP || preview_mode == PREVIEW_BOTH;
-            bool brave = preview_mode == PREVIEW_VALOR || preview_mode == PREVIEW_BOTH;
-            apply_conditions(&form, start, low ? preview_hp : 0, 100, brave);
-        } else if (in_quest) {
-            apply_faints(&form, start, faints, false);
-            if (!fainting && hp)
-                apply_conditions(&form, start, hp, max_hp, valor_active);
-        }
+    if (in_quest || preview_mode > PREVIEW_NORMAL)
+        apply_rule(&form, rule_for(start,QUEST_START));
+    if (preview_mode >= PREVIEW_FIRST) {
+        apply_faints(&form, start, preview_mode - PREVIEW_FIRST + 1, true);
+    } else if (preview_mode) {
+        bool low = preview_mode == PREVIEW_HP || preview_mode == PREVIEW_BOTH;
+        bool brave = preview_mode == PREVIEW_VALOR || preview_mode == PREVIEW_BOTH;
+        apply_conditions(&form, start, low ? preview_hp : 0, 100, brave);
+    } else if (in_quest) {
+        apply_faints(&form, start, faints, false);
+        if (!fainting && hp)
+            apply_conditions(&form, start, hp, max_hp, valor_active);
+    }
+    configured_look = form.look;
+    if (hovering_player) {
+        U look = (U)hover;
+        form = (Form){.look = look, .base_id = look, .hidden = waist_hidden[look]};
     }
     bool changed = form.look != displayed.look || form.hidden != displayed.hidden;
     if (changed) next_effect = hovering_player ? FX_OFF : form_effect(&displayed,&form);

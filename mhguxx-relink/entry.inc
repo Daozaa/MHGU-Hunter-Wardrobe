@@ -130,7 +130,7 @@ RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     if(!bind_api(a))return -1;
     base=rm.game_base(a);
-    LOG("Hunter Wardrobe v3.2-Relink (local) / Relink v%u base=%x",a->version,base);
+    LOG("Hunter Wardrobe 3.2.0 / Relink v%u base=%x",a->version,base);
     if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
        AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
        AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){

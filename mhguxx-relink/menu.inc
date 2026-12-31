@@ -17,9 +17,12 @@ static U menu_preview_slot(const Opt *page,U row){
     if(page==&room_page && row<2 && room_live)return MENU_ATTENDANT+row;
     return 0;
 }
+static U preview_category(const Opt *page, U row) {
+    return page==&guns ? kind_at(row)+1 : page==&cat_page || (page==&room_page && row==1) ? PALICO : 0;
+}
 static void preview_menu_choice(const Opt *page,U row,U value){
     U slot=menu_preview_slot(page,row);
-    U category=page==&guns?kind_at(row)+1:page==&cat_page || (page==&room_page && row==1)?PALICO:0;
+    U category=preview_category(page,row);
     if(slot && value<=rows[category])set_menu_hover(slot,ids[category][value]);
     else set_menu_hover(0,0);
 }
@@ -139,7 +142,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.2-Relink",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 3.2.0",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -241,8 +244,17 @@ static U get(void *c, U i) {
     if (c == &main_menu && i)
         return 0;
     U k = c == &cat_page ? PALICO : c == &guns ? kind_at(i) + 1 : 0;
-    U v = k == PALICO ? cats[i] : k ? weapons[k - 1] : hunter_look(i);
+    U v = k == PALICO ? cats[i] : k ? weapons[k - 1] : i ? choices[i] : configured_look;
     return look_position(k, v);
+}
+static const char *picker_value(Opt *page, U row, U value) {
+    if (value == get(page, row)) return "当前";
+    U slot = menu_preview_slot(page, row);
+    if (!slot) return "";
+    U kind = preview_category(page, row);
+    uint64_t hover = __atomic_load_n(&menu_hover, __ATOMIC_ACQUIRE);
+    return value <= rows[kind] && (hover >> 32) == slot &&
+           (U)hover == ids[kind][value] ? "预览" : "";
 }
 static void choose(void *c, U i, U v) {
     if (!active || c == &about || c == &reset_page) return;

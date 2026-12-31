@@ -225,6 +225,7 @@ static void window_describe(U w,U rec,U p,U slot){
     U i=game_index(p,slot);slot&=255;
     if(i>=gm.total || slot>=UI_ROWS || !rec)return;
     Row r={0};char tmp[1024];
+    const char *status = NULL;
     if(!gm.current)r=(Row){"猎人衣橱",NULL,NULL,0,ROW_PAGE};
     else if(!row(gm.current,0,gm.list?gm.origin:i,&r))return;
     if(gm.list) {
@@ -232,6 +233,8 @@ static void window_describe(U w,U rec,U p,U slot){
         bool valid = index != UINT32_MAX;
         const char *name = valid ? game_list_name(index,&r,tmp,sizeof tmp) :
                                    picker_nav(gm.page,i,gm.item_count,&valid);
+        if (index != UINT32_MAX && !game_items[index].folder_end)
+            status = picker_value(gm.current,gm.origin,game_items[index].value);
         r = (Row){name,NULL,NULL,0,ROW_ACTION,.flags=valid?0:ROW_DISABLED};
     }
     if(r.flags&ROW_DISABLED)gm.disabled|=1u<<slot;
@@ -240,7 +243,7 @@ static void window_describe(U w,U rec,U p,U slot){
     AT(rec+4)=8;BYTE(rec+8)=0;ST16(rec+10,0);ST16(rec+12,0);BYTE(rec+14)=1;
     if(!inline_value(&r)){
         U v=r.kind==ROW_LABELS?get(gm.current,i):0;
-        const char *s=r.labels && v<r.label_count?r.labels[v]:"";
+        const char *s=status ? status : r.labels && v<r.label_count ? r.labels[v] : "";
         if(r.kind==ROW_NUMBERS){
             if(gm.current==&settings && i==EXPR_STRENGTH)s="--";
             else {
@@ -297,6 +300,7 @@ static void window_state(U w,U p,U slot,U rec){
     if(gm.list){
         window_browse(w);
         if (picker_turn(&gm.page, i, gm.item_count)) {
+            set_menu_hover(0,0);
             gm.hover_cursor = i;
             AT(w+WIN_DIRTY) |= 1;
             return;
@@ -360,10 +364,9 @@ static void window_frame(U w){
         if(i<gm.total && i!=gm.hover_cursor){
             gm.hover_cursor=i;
             U index = picker_index(gm.page, i, gm.item_count);
-            if (index != UINT32_MAX) {
-                if (game_items[index].folder_end) set_menu_hover(0,0);
-                else preview_menu_choice(gm.current,gm.origin,game_items[index].value);
-            }
+            if (index == UINT32_MAX || game_items[index].folder_end) set_menu_hover(0,0);
+            else preview_menu_choice(gm.current,gm.origin,game_items[index].value);
+            AT(w+WIN_DIRTY)|=1;
         }
     }
     if(!gm.editing)return;
