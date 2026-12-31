@@ -139,7 +139,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 v3.1.0",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 v3.2-Relink",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :

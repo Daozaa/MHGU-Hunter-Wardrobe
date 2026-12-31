@@ -1,6 +1,10 @@
-# 猎人衣橱 3.1.0 · MHGUXX-Relink
+# 猎人衣橱 v3.2-Relink · 本地联调版 / Local integration build
 
 BY_Daze/岛子乐
+
+基于上游 v3.1.0 的本地联调版，未由上游发布。搭配自由幻化 v2.1-Relink 时，在管家处试穿可临时查看被覆盖的外观，返回部位列表即恢复衣橱。试穿期间暂停衣橱手柄快捷键。原有选择、变身规则和两边的配置保持独立。接口说明见 [SDK](sdk/README.md)。
+
+This local integration build is based on upstream v3.1.0. Extract its ZIP to the Relink data root and enable hunter-wardrobe. With Free Transmog v2.1-Relink, the housekeeper fitting temporarily releases the corresponding look and pauses Wardrobe shortcuts. Returning to the slot list restores Wardrobe. Settings remain separate. Windows x64 was tested locally. Android ARM64 was cross-compiled only.
 
 适用于 GU 1.4.0 的 Relink 原生 Runtime Mod。Windows x64 版已通过村庄、任务和人物管家换装回归。双平台包另含 Android ARM64 预览库，已完成交叉编译，尚无 Android 实机验证。衣橱的菜单、换装、表情和保存均由原生模块处理。外观包附带的旧 NRO 需启动器支持按需加载。
 
@@ -12,13 +16,13 @@ BY_Daze/岛子乐
 
 ## 安装与启动
 
-1. 关闭游戏。把安装 ZIP 的内容直接解压到 Relink 的 `runtime_mods`，确认路径为 `runtime_mods/hunter-wardrobe/mod.ini`。更新时合并同名目录并覆盖包内文件，已有 `data` 和 `mods` 内的外观会保留。停用旧 Forge 版衣橱后再启动。
+1. 关闭游戏，备份配置和外观。把本地联调 ZIP 解压到 Relink 数据根目录，确认路径为 `runtime_mods/hunter-wardrobe/mod.ini`。合并同名目录，保留已有的 `data` 和 `mods`。先停用旧版衣橱。
 2. 把解压好的外观文件夹放入 **`runtime_mods/hunter-wardrobe/mods`**，然后启动游戏。Relink `0.26.0-preview` 或更新的兼容版本会自动加载。曾经手动停用时，在「模组 → 运行时模组」重新启用并重启。旧版 Relink 如需使用启用列表，在 `runtime_mods/enabled.txt` 加一行 `hunter-wardrobe`。
 3. 在村庄或任务中，按 **＋ → 选项 → Mod 选项 → 猎人衣橱**。Windows 也可用 **F1 → 模组 → 猎人换装**。两个入口共用设置和外观库。
 
 ## Android 预览包
 
-使用 Relink `0.26.0-preview` ARM64 或更新的兼容版本及 GU 1.4.0。把双平台 ZIP 的内容解压到 Relink 文件目录内的 `runtime_mods`，外观解压到衣橱目录下的 `mods`。重启后可从「设置 → 模组」查找衣橱入口。Android 上的 `name.txt` 请保存为 UTF-8，名称显示使用启动器字体。
+使用支持按平台选库的 ARM64 Relink 和 GU 1.4.0。把本地通用 ZIP 解压到 Relink 数据根目录，外观放到衣橱目录下的 `mods`。重启后可从「设置 → 模组」查找衣橱入口。Android 上的 `name.txt` 请保存为 UTF-8，名称显示使用启动器字体。与自由幻化配合需原生 ABI 17 和模块接口查询。
 
 ## 游戏内操作
 
