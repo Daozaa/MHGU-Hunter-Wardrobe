@@ -1,8 +1,8 @@
 # MHGU 猎人衣橱 2.2.1
 
-**MHGUXX-Relink · Windows x64 / Android ARM64** · [下载 v3.3.1](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v3.3.1) · [安装说明和源码](mhguxx-relink/README.md)
+**MHGUXX-Relink · Windows x64 / Android ARM64** · [下载 v3.3.2](https://github.com/Daozaa/MHGU-Hunter-Wardrobe/releases/tag/v3.3.2) · [安装说明和源码](mhguxx-relink/README.md)
 
-Relink v3.3.1 恢复游戏内「选项 → Mod 选项 → 猎人衣橱」及上下实时预览。Relink 原生 F1 设置提供查看当前外观、切换上一套或下一套、还原原版的快捷操作。
+Relink v3.3.2 将 F1 的人物换装操作收进可展开的「人物快捷换装」。完整外观库从游戏内「选项 → Mod 选项 → 猎人衣橱」打开。
 
 BY_Daze/岛子乐
 
