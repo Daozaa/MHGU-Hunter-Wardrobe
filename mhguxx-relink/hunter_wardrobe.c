@@ -119,7 +119,7 @@ static bool *waist_hidden;
 enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
 static bool *with_plugin;
-static bool game_menu_open, game_menu_ready, f1_menu_browsing;
+static bool game_menu_open, game_menu_ready;
 static char game_menu_backend[48];
 #include "bridge.inc"
 #include "files.inc"
@@ -141,13 +141,5 @@ static const char *failure="游戏数据不匹配";
 #include "overlay.inc"
 #include "plugin_frame.inc"
 #include "stream.inc"
-#include "panel_keys.inc"
-#include "panel.inc"
 #include "game_menu.inc"
-#ifdef _WIN32
-#include "f1_menu.inc"
-#else
-static void hw_f1_late_init(void){}
-static void hw_f1_shutdown(void){}
-#endif
 #include "entry.inc"

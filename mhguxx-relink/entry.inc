@@ -79,19 +79,8 @@ static int hw_coverage_v1(HwCoverageV1 *out,U capacity){
 static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     (void)a;(void)u;(void)event;
     static bool started;
-    static U host_frames;
-    host_frames++;
     if(!started && workbuf){started=true;initialize_catalog();}
-    if(host_frames==2)hw_f1_late_init();
-    if(panel_focus){
-        if(panel_id && !panel_focus(a,panel_id,0)){panel_id=0;navigate(&main_menu);}
-    }else if(menu_back())hw_close_panel_v1();
     if(!active)return;
-    if(panel_tick && !--panel_tick){
-        text_release();
-        hw_game_menu_refresh();
-        if(pending_save)config(true);
-    }
     if(game_menu_open){
         static U prev_rs,prev_rg,prev_rc;
         if(prev_rs!=room_status || prev_rg!=room_groups || prev_rc!=room_capsules){
@@ -113,24 +102,58 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     controls();
 }
 RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name,U abi){
-    static const PanelControls panel={{sizeof panel,1},hw_close_panel_v1};
     static const HwSelectionService selection_api={{sizeof selection_api,1},hw_query_v1};
     static const HwCoverageService coverage_api={{sizeof coverage_api,1},hw_coverage_v1};
     static const HwAssetService assets={
         {sizeof assets,HW_ASSET_INTERFACE_ABI},hw_asset_visit_v2,hw_asset_read_v1
     };
     if(!api || abi!=1 || !name)return NULL;
-    if(!strcmp(name,"settings.panel"))return &panel.header;
     if(!strcmp(name,"wardrobe.selection"))return &selection_api.header;
     if(!strcmp(name,"wardrobe.coverage"))return &coverage_api.header;
     if(!strcmp(name,HW_ASSET_INTERFACE))return &assets.header;
     return NULL;
 }
+// F1 actions share the same saved selection as the in-game list and hotkeys.
+typedef enum { F1_SHOW, F1_PREVIOUS, F1_NEXT, F1_ORIGINAL } WardrobeAction;
+static void hw_f1_action(const RmHostApi *a,void *user){
+    if(!active){rm.notify(a,"猎人衣橱",failure);return;}
+    WardrobeAction action=(WardrobeAction)(uintptr_t)user;
+    if(action!=F1_SHOW){
+        if(game_menu_open || (ft_editor & FT_OPEN)){
+            rm.notify(a,"猎人衣橱","请先退出当前外观预览。");
+            return;
+        }
+        if(action==F1_ORIGINAL)choose(&main_menu,0,0);
+        else cycle_player_look(action==F1_PREVIOUS);
+    }
+    char summary[384], name[200];
+    U look=configured_look;
+    short_name(name,look?looks[look].name:"原版外观",sizeof name-1);
+    const char *route=hw_gm_legacy && game_menu_ready ? "完整外观库在游戏内的「选项 → 猎人衣橱」。" :
+                      game_menu_ready ? "完整外观库在游戏内的「选项 → Mod 选项」。" :
+                                        "当前宿主未能注册游戏内菜单。";
+    snprintf(summary,sizeof summary,"当前：%s%s%s\n%s",name,
+             with_plugin[look]?"\n外观插件：":"",with_plugin[look]?module_status(look):"",route);
+    rm.notify(a,"猎人衣橱",summary);
+}
+
+static bool register_f1_actions(const RmHostApi *a){
+    static const struct {const char *id,*label,*help; WardrobeAction action;} actions[]={
+        {"show_current","查看当前外观","完整外观库在游戏内的「选项 → Mod 选项 → 猎人衣橱」。",F1_SHOW},
+        {"previous_look","上一套人物外观","立即换装并保存，与游戏内菜单共用选择。",F1_PREVIOUS},
+        {"next_look","下一套人物外观","立即换装并保存，与游戏内菜单共用选择。",F1_NEXT},
+        {"original_look","还原原版人物外观","只还原人物外观。武器、随从及规则仍保留。",F1_ORIGINAL},
+    };
+    for(U i=0;i<sizeof actions/sizeof *actions;i++)
+        if(rm.setting_action(a,actions[i].id,"mods",actions[i].label,actions[i].help,
+                             hw_f1_action,(void*)(uintptr_t)actions[i].action)<0)return false;
+    return true;
+}
 RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     if(!bind_api(a))return -1;
     base=rm.game_base(a);
-    LOG("Hunter Wardrobe 3.2.1 / Relink v%u base=%x",a->version,base);
+    LOG("Hunter Wardrobe 3.3.1 / Relink v%u base=%x",a->version,base);
     if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
        AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
        AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){
@@ -147,7 +170,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
 #undef RESOLVE
     int id;
     if(rm.event_add(a,"host.frame",0,frame_cb,NULL,&id) ||
-       rm.setting_action(a,"hunter-wardrobe.open","mods","猎人换装 · 打开面板","人物、武器、随从和变身配置。更改自动保存。",show_panel,NULL)<0){
+       !register_f1_actions(a)){
         snprintf(error_text,sizeof error_text,"Registration: %s",rm.last_error(a));return -1;
     }
     workbuf=rm.guest_alloc(a,4608);
@@ -160,20 +183,15 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
             scan(true);
         else forge=NULL;
     }
-    panel_keys_start();
     install_game_menu();
     return 0;
 }
 RM_NATIVE_EXPORT void rmod_shutdown(void){
-    hw_f1_shutdown();
     hide_weapon_shutdown();
-    panel_keys_stop();
     stop_except(0,0);
     for(U j=0;j<module_count;j++)free(modules[j].path);
-    release_padding();
     if(pending_save)config(true);
     active=false;
-    text_shutdown();
     release_vertices();
     release_files();detach_all();
     hw_game_menu_shutdown();

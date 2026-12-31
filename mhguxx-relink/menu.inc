@@ -42,8 +42,7 @@ static void mount_config(U *data, bool write) {
 }
 static const char *mount_labels[] = {"跟随外观", "跟随装备", "挂点 0", "挂点 1", "挂点 2", "挂点 3",
         "挂点 4", "挂点 5", "挂点 6", "挂点 7", "挂点 8", "挂点 9", "挂点 10", "挂点 11", "挂点 12", "挂点 13", "挂点 14"};
-static U panel_tick;
-static bool shown(void){ return game_menu_open || panel_tick!=0 || f1_menu_browsing; }
+static bool shown(void){ return game_menu_open; }
 #include "config.inc"
 static enum ResetResult reset_result;
 static const char reset_name[] = "初始化所有选项";
@@ -142,7 +141,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 3.2.1",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 3.3.1",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -357,6 +356,14 @@ static U card_directions(void) {
 // Use the mapped game input, including keyboard bindings and virtual pads.
 // Older launches without the optional export use the physical pad API.
 static uint64_t (*pad_state)(int32_t *);
+static void cycle_player_look(bool reverse) {
+    if(!rows[0])return;
+    U current=get(&main_menu,0);
+    U next=reverse ? (current ? current-1 : rows[0]) :
+                     (current==rows[0] ? 0 : current+1);
+    choose(&main_menu,0,next);
+}
+
 static void controls(void) {
     static U previous;
     int32_t sticks[4];
@@ -380,8 +387,7 @@ static void controls(void) {
         bool l=pad_state?(press & (1u<<12)):rm.input_pressed(api,0x200d);
         bool r=pad_state?(press & (1u<<14)):rm.input_pressed(api,0x200e);
         if (l == r) return;
-        U v = get(&main_menu, 0);
-        choose(&main_menu, 0, l ? (v ? v - 1 : rows[0]) : (v == rows[0] ? 0 : v + 1));
+        cycle_player_look(l);
     }
 
 }
