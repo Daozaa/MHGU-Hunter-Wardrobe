@@ -72,8 +72,7 @@ static U room_key(U look,bool hidden){
     }
     return archive_ticket(f, false);
 }
-static U room_model_hash(U key) {
-    const Archive *a=&arcs[key&65535];
+static U room_model_hash(const Archive *a,U key) {
     if(!room_ticket(key))return a->hash[0];
     U slot=mesh_slot(a);
     if(!slot)return 0;
@@ -103,6 +102,8 @@ static void room_change(U a,U key){
         return;
     }
     if(key==house.failed)return;
+    U file=archive_file(key);
+    if(!file || file>nfiles){room_failed(key);return;}
     if(!house.pending){
         house.requested=key;
         house.since=frame;
@@ -115,12 +116,12 @@ static void room_change(U a,U key){
         if(frame-house.since>ROOM_WAIT)room_failed(key);
         return;
     }
-    U cache=AT(GU(0x2126a64)),hash=room_model_hash(key);
+    U cache=AT(GU(0x2126a64)),hash=room_model_hash(&arcs[file],key);
     if(!cache || !hash){room_failed(key);return;}
     U fn=AT(AT(cache)+56);
     U model=CALL(fn,cache,fn,hash,MOD);
     if(!model){room_failed(key);return;}
-    U types=arcs[key&65535].types;
+    U types=arcs[file].types;
     U chains=(types&1)?CALL(fn,cache,fn,hash,CTC):0;
     U collisions=chains && (types&2)?CALL(fn,cache,fn,hash,CCL):0;
     room_bind(a,model,chains,collisions);

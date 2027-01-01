@@ -26,6 +26,9 @@ static U nfiles;
 static U archive_ticket(U file, bool variant) {
     return 0x80000000u | (file << 1) | variant;
 }
+static U archive_file(U key) {
+    return (key & 0x80000000u) ? (key & 0x7fffffffu) >> 1 : 0;
+}
 static bool room_ticket(U key) { return (key & 0x80000001u) == 0x80000001u; }
 // Scan allocations are permanent after startup. Offsets track the used
 // bytes and allow an archive plan to roll back without moving older data.
