@@ -149,7 +149,7 @@ static U route_ticket(U actor, U ticket_no, U kind, U slot, U number) {
 }
 static U route_path(U mgr, U out, U kind, U slot, U number) {
     bool variant = room_live && kind == 44 && room_ticket(number);
-    U q = number >> 31 && (variant || !(number & 1)) ? (number & 0x7fffffffu) >> 1 : 0;
+    U q = (variant || !(number & 1)) ? archive_file(number) : 0;
     if (!q || q > nfiles || (kind != 42 && kind != 44 && kind != 34 && kind != 47))
         return path_builder(mgr, out, kind, slot, number);
     char name[20];

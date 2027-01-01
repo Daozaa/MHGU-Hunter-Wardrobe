@@ -17,6 +17,9 @@ static const RoomNpc room_npcs[] = {
     {"npc\\mod\\npc337\\npc337", 4, 1},
     {"npc\\mod\\npc050\\npc050", 2, 0},
     {"npc\\mod\\npc230\\npc230", 3, 1},
+    // Keep r01-r06 in order. The default Palico uses a shared model,
+    // so only the live housekeeper actor may use this entry (no village).
+    {"npc\\mod\\npc010\\npc010", 0, 1},
 };
 
 enum { ROOM_NPCS = sizeof(room_npcs) / sizeof(*room_npcs), ROOM_STOCK_CAP = 1024 };
@@ -232,7 +235,8 @@ static Archive *open_room(const char *path) {
         !equal(p+3, ".arc")) return 0;
     U id = p[2]-'0', allowed = 0;
     for (U j = 0; j < ROOM_NPCS; ++j)
-        if ((*p == 'r' && id == j+1) || (*p == 'v' && id == room_npcs[j].village))
+        if (room_npcs[j].village &&
+            ((*p == 'r' && id == j+1) || (*p == 'v' && id == room_npcs[j].village)))
             allowed |= 1u << j;
     if (!allowed) return 0;
     U original;
