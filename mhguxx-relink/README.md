@@ -1,4 +1,4 @@
-# 猎人衣橱 3.3.2 · MHGUXX-Relink
+# 猎人衣橱 3.4 · MHGUXX-Relink
 
 BY_Daze/岛子乐
 
@@ -10,7 +10,7 @@ BY_Daze/岛子乐
 
 3.2.1 修复从 Mod 选项返回后原版设置打开成 Mod 菜单的问题，并在游戏内外观列表分别显示「当前」和「预览」。保留装备切换期间暂停旧版 NRO 特效的防闪退修复。
 
-适用于 GU 1.4.0 的 Relink 原生 Runtime Mod。Windows x64 版已通过村庄、任务和人物管家换装回归。双平台包另含 Android ARM64 预览库，已完成交叉编译，尚无 Android 实机验证。衣橱的菜单、换装、表情和保存均由原生模块处理。外观包附带的旧 NRO 需启动器支持按需加载。
+适用于 GU 1.4.0 的 Relink 原生 Runtime Mod。Windows x64 版已通过村庄、任务和人物管家换装回归。双平台包另含 Android ARM64 预览库，已完成交叉编译，尚无 Android 实机验证。衣橱的菜单、换装、表情和保存均由原生模块处理。本分支不执行外观包附带的 NRO。
 
 ### 3.0.0 主要功能
 
@@ -64,22 +64,15 @@ mods/
 - 首次使用旧库时建议先保持原目录，启动一次后再分类。衣橱会在 data 下记录库索引。优先按同盘文件夹标识匹配移动，其次按相对路径、唯一包名和资源位置匹配。跨盘复制或同名副本无法唯一匹配时，请重新选择。换机器时保留整个 data。
 - 外观包、外观条目和 ARC 索引按实际数量分配。游戏内长列表可翻页，旧版换装与变身配置可直接读取。跳过目录联接和符号链接。可载入数量受内存、资源格式和存储环境影响。编号超过 999 的外观若带法线或材质遮罩，请搭配 Anime Toon 10.0.1 或更新版本。
 
-## 人物和武器的旧 Forge 插件
+## 外观资源 / Appearance resources
 
-**仅安装信任的外观包。** NRO 含可执行代码。分支版内置的 Forge 兼容功能没有提供安全沙箱。请保留包内原有结构，如下所示。
+本分支只加载资源。外观切换不再启动外观包内附带的 NRO，依赖这些插件的特效不会生效。保留旧配置位，回退时可继续使用旧设置。内置表情仍可只读导入表格。公开选择接口的结构和标志位编号保持不变，旧插件活动位始终为零。
 
-```text
-mods/武器/太刀/我的外观/romfs/nativeNX/
-  arc/weapon/w07/142.arc
-  plugins/nsh_142.nro
-  ...其他配套资源
-```
+This branch loads appearance resources without executing companion NROs. Effects that require those plugins are unavailable. The native expression importer still reads static tables. Existing preferences remain available on rollback. The selection ABI is unchanged and the legacy activity bits stay clear.
 
-- 衣橱「设置」中的「人物外观插件 (NRO)」和「武器外观插件 (NRO)」默认开启，分别记忆。关闭后仍可换模型。原生表情单独控制。插件文件增删或修改后需要重启游戏。
-- **[NRO]** 表示发现插件。查看设置页底部或武器选择页的运行状态。启动时先读取并检查插件，匹配本机猎人实际显示的外观后才运行。切走或关闭开关后停止回调。选档、村庄和任务的动作触发条件不同，只有攻击才出现的特效不会变成选档常驻效果。
-- 不同外观目录可以各带同名 NRO。若全局 Forge 已载入同名文件，衣橱跳过这一份，避免重复运行。请勿把同一插件再放进启动器全局 mods。衣橱不会自动运行外观包内的 DLL 或脚本。
-- 仅支持分支可识别的 Forge 入口、挂钩和文件读取方式。插件文件最大 8 MiB，所需内存还包括数据区。关闭开关会停止运行，代码占用的插件区在退出游戏后释放。需要其他插件、初始化构造器、TLS、NVN 绘制入口或直接写游戏状态的插件不能保证兼容。衣橱无法撤销第三方代码自行写入的状态。
-- 缺少分支接口时仍可使用基础资源和内置表情。出现「仅资源」时在 log.txt 搜索 `NRO skipped`、`NRO failed` 或 `[forge:scope]`。状态 -2 表示全局同名，-3 表示大小、数量或空间超限，-4 表示格式或导入不支持，-5 表示 Forge 版本不符，-6 表示挂钩不兼容。插件不能运行时模型仍可选择。
+Windows x64 在 Linux Wine 中以 60 fps 与自由幻化及其余 13 个模块双向混装，覆盖资源索引、菜单注册、联动、任务加载和退出。Android ARM64 仅交叉编译。未覆盖全部换装分支。
+
+Windows x64 was tested under Wine at 60 fps with Free Transmog and 13 other modules in both load orders. Coverage includes indexing, menu registration, integration, quest loading and exit. Android ARM64 was cross-compiled only. Some outfit transitions remain untested.
 
 ## 人物表情
 

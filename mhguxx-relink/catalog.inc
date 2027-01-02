@@ -92,7 +92,7 @@ static void candidate(const char *relative){
         npacks--;free(root);free(folder);free((void*)p->relative);
     }
 }
-static bool scan(bool staging){
+static bool scan(void){
     if(!library_path && !root_path())return true;
     typedef struct Pending {char *relative;struct Pending *next;} Pending;
     Pending *stack=malloc(sizeof *stack);
@@ -109,7 +109,7 @@ static bool scan(bool staging){
             Child child=ls.items[j-1];
             if(!child.folder)continue;
             if(!strcasecmp(child.name,"arc") && *rel){
-                if(staging)stage_folder(rel);else candidate(rel);
+                candidate(rel);
                 continue;
             }
             if(!strcasecmp(child.name,".git"))continue;
@@ -121,7 +121,6 @@ static bool scan(bool staging){
         }
         release_list(ls);free(rel);
     }
-    if(staging)return true;
     if (!assign_ids()) return false;
     LOG("catalog looks=%u files=%u bytes=%zu paths=%zu packages=%u",count,nfiles,cursor,path_bytes,npacks);
     return true;

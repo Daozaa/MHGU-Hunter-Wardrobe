@@ -1,20 +1,18 @@
 // Relink fills romfs_host_path only after rmod_init. Delaying discovery
 // keeps sparse weapon, audio and equipment archives mergeable with stock.
 static void initialize_catalog(void){
-    if (!scan(false)) { failure="无法读取外观索引"; return; }
+    if (!scan()) { failure="无法读取外观索引"; return; }
     if (!looks) looks = calloc(1, sizeof *looks);
     size_t slots = (size_t)count+1;
     owner = calloc(slots, sizeof *owner);
     waist_hidden = calloc(slots, sizeof *waist_hidden);
-    with_plugin = calloc(slots, sizeof *with_plugin);
     profiles = calloc(slots, sizeof *profiles);
     visited = calloc(count/32+1, sizeof *visited);
     expression_for = calloc(slots, sizeof *expression_for);
     expression_present = calloc(slots, sizeof *expression_present);
-    legacy_file = calloc(slots, sizeof *legacy_file);
     parent_labels = calloc(slots, sizeof *parent_labels);
-    if (!looks || !owner || !waist_hidden || !with_plugin || !profiles || !visited ||
-        !expression_for || !expression_present || !legacy_file || !parent_labels) {
+    if (!looks || !owner || !waist_hidden || !profiles || !visited ||
+        !expression_for || !expression_present || !parent_labels) {
         failure="无法分配衣橱索引";
         return;
     }
@@ -91,7 +89,6 @@ static void frame_cb(const RmHostApi *a,void *u,const char *event,double dt){
     if((pending_save && !--pending_save) || (choices_loaded && config_error && !(frame%180)))config(true);
     poll_editor();
     expression_update(dt);
-    plugin_frame((float)dt);
     // Drop sidecars when the local hunter has left the scene.
     if(frame-local_frame==5 && !(card_open && frame-card_frame<=2)){
         select_files(0);
@@ -132,8 +129,7 @@ static void hw_f1_action(const RmHostApi *a,void *user){
     const char *route=hw_gm_legacy && game_menu_ready ? "完整外观库在游戏内的「选项 → 猎人衣橱」。" :
                       game_menu_ready ? "完整外观库在游戏内的「选项 → Mod 选项」。" :
                                         "当前宿主未能注册游戏内菜单。";
-    snprintf(summary,sizeof summary,"当前：%s%s%s\n%s",name,
-             with_plugin[look]?"\n外观插件：":"",with_plugin[look]?module_status(look):"",route);
+    snprintf(summary,sizeof summary,"当前：%s\n%s",name,route);
     rm.notify(a,"猎人衣橱",summary);
 }
 
@@ -153,7 +149,7 @@ RM_NATIVE_EXPORT const char *rmod_last_error(void){return error_text;}
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     if(!bind_api(a))return -1;
     base=rm.game_base(a);
-    LOG("Hunter Wardrobe 3.3.2 / Relink v%u base=%x",a->version,base);
+    LOG("Hunter Wardrobe 3.4-Relink test / Relink v%u base=%x",a->version,base);
     if(base!=0x200000 || AT(GU(0x27b34c))!=0xe92d41f0 || AT(GU(0x27b354))!=0xe1a06000 ||
        AT(GU(0x288d18))!=0xe1a0a002 || AT(GU(0x288d1c))!=0xe1a05000 ||
        AT(GU(0x288d20))!=0xe301037c || AT(GU(0x289328))!=0xebfad8a9){
@@ -176,20 +172,11 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *a){
     workbuf=rm.guest_alloc(a,4608);
     if(!workbuf){failure="无法分配换装缓冲区";LOG("alloc failed");return 0;}
     memcpy(G2H(workbuf),"%s",3);
-    RmNativeForgeV1 service=(RmNativeForgeV1)host_symbol("rm_native_forge_v1");
-    if(service){
-        forge=service();
-        if(forge && forge->abi==1 && forge->size>=sizeof *forge && forge->stage && forge->tick && forge->stop && forge->views)
-            scan(true);
-        else forge=NULL;
-    }
     install_game_menu();
     return 0;
 }
 RM_NATIVE_EXPORT void rmod_shutdown(void){
     hide_weapon_shutdown();
-    stop_except(0,0);
-    for(U j=0;j<module_count;j++)free(modules[j].path);
     if(pending_save)config(true);
     active=false;
     release_vertices();
@@ -203,10 +190,10 @@ RM_NATIVE_EXPORT void rmod_shutdown(void){
     }
     for (U i=1; i<=assets_used; i++) free(assets[i].merged);
     for (U i=0; i<nmodels; i++) free(models[i].s);
-    free(looks); free(packs); free(arcs); free(assets); free(modules);
-    free(identities); free(old_keys); free(owner); free(waist_hidden); free(with_plugin);
+    free(looks); free(packs); free(arcs); free(assets);
+    free(identities); free(old_keys); free(owner); free(waist_hidden);
     free(profiles); free(visited); free(parent_labels); free(game_items);
-    free(models); free(expression_for); free(expression_present); free(legacy_file);
+    free(models); free(expression_for); free(expression_present);
     rewind_catalog(0);
     api=NULL;
 }
