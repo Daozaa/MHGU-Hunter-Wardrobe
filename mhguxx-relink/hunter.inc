@@ -160,20 +160,6 @@ static U route_path(U mgr, U out, U kind, U slot, U number) {
 }
 #include "mount.inc"
 static _Thread_local U active_file, active_slot, sequence, prepared_model;
-static struct {
-    U actor, file;
-    RmScopedReadV1 name;
-} model_views[9];
-static void remember_model(U actor,U slot,U file,U resource){
-    if(!forge || slot>=9 || !file || !resource || !with_plugin[arcs[file].look])return;
-    const char *path=G2H(resource+8);
-    size_t len=strnlen(path,64);
-    if (len >= 64 || !hw_resource_id(path, &len)) return;
-    RmScopedReadV1 alias={.address=resource+8,.size=64};
-    memcpy(alias.data,path,len);
-    model_views[slot]=(typeof(*model_views)){actor,file,alias};
-    LOG("NRO model slot=%u %s",slot,(const char*)alias.data);
-}
 static U part_resources(U actor, U slot, U part) {
     U prev = active_file, old = active_slot, order = sequence;
     Binding *b = binding(actor);
@@ -190,7 +176,6 @@ static U part_resources(U actor, U slot, U part) {
     if (slot == 8 && weapon_kind(actor) == 13)
         active_file = 0;
     U r = prepare(actor, slot, part);
-    remember_model(actor,slot,active_file,prepared_model);
     if (slot == 7 || slot == 8)
         apply_mount(actor, slot, part, active_file, prepared_model);
     prepared_model = outer_model;
@@ -242,21 +227,11 @@ static void capture_selection(U actor,U look,U k,U weapon,U mode,bool card,bool 
     U bits=(card?HW_SAVE_CARD:in_quest?HW_QUEST:0) |
            (!card && BYTE(actor+0x114c)?HW_DRAWN:0) |
            (current_waist_hidden()?HW_WAIST_HIDDEN:0) |
-           (waiting?HW_SWITCHING:0) | (with_plugin[weapon]?HW_LEGACY_NRO:0) |
+           (waiting?HW_SWITCHING:0) |
            (visible_weapon_mode()?HW_HIDE_SHEATHED:0) | (m?HW_EXPRESSION:0) | (m && m->voice?HW_VOICE:0);
     HwSelectionV1 v={.size=sizeof v,.abi=1,.flags=bits,.weapon_kind=k<15 && k!=5?k:UINT32_MAX,
         .weapon_model=weapon?looks[weapon].model:UINT32_MAX,.weapon_key=looks[weapon].id,
         .outfit_key=looks[look].id,.mount_mode=mode};
-    // Actor updates can run between host.frame consumers. Keep the last
-    // confirmed plugin state only for the same actor, scene and selection.
-    static U captured_actor;
-    if(selection_live && captured_actor==actor && !((bits^selection.flags)&(HW_SAVE_CARD|HW_QUEST))){
-        if(selection.weapon_kind==v.weapon_kind && selection.weapon_key==v.weapon_key)
-            v.flags|=selection.flags&HW_WEAPON_NRO_ACTIVE;
-        if(selection.outfit_key==v.outfit_key)
-            v.flags|=selection.flags&HW_OUTFIT_NRO_ACTIVE;
-    }
-    captured_actor=actor;
     memcpy(v.weapon_tag,looks[weapon].tag,sizeof v.weapon_tag);
     memcpy(v.outfit_tag,looks[look].tag,sizeof v.outfit_tag);
     selection=v;

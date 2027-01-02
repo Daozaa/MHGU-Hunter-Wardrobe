@@ -118,7 +118,6 @@ static U attendant_look(U slot){
 static bool *waist_hidden;
 enum { SWITCH_OFF, SWITCH_OUTFIT, SWITCH_WAIST, SWITCH_BLOCK };
 enum { FOLLOW_LOOK, SHOW_WAIST, HIDE_WAIST };
-static bool *with_plugin;
 static bool game_menu_open, game_menu_ready;
 static char game_menu_backend[48];
 #include "bridge.inc"
@@ -130,7 +129,6 @@ static void select_files(U id);
 static void select_outfit(U id);
 #include "archive.inc"
 #include "scan.inc"
-#include "legacy.inc"
 #include "catalog.inc"
 
 static bool active,config_error;
@@ -139,7 +137,6 @@ static const char *failure="游戏数据不匹配";
 #include "room_live.inc"
 #include "menu.inc"
 #include "overlay.inc"
-#include "plugin_frame.inc"
 #include "stream.inc"
 #include "game_menu.inc"
 #include "entry.inc"

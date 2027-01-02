@@ -2,7 +2,7 @@ static Opt main_menu, party, guns, settings, mounts, cat_page, profile_page, roo
 static Opt rule_pages[TRIGGER_COUNT], reset_page;
 enum { RESET_ROW = 7, MAIN_COUNT };
 enum { SHOW_WST, WAIST_KEY, SHORTCUT, PREVIEW_KEY,
-       WEAPON_MOUNT, HIDE_SHEATHED, OUTFIT_PLUGIN, WEAPON_PLUGIN, EXPR_BLINK, EXPR_STRENGTH,
+       WEAPON_MOUNT, HIDE_SHEATHED, EXPR_BLINK, EXPR_STRENGTH,
        EXPR_VOICE, ABOUT, SETTING_COUNT };
 static const char **labels[CATEGORIES];
 static U *ids[CATEGORIES], rows[CATEGORIES];
@@ -141,7 +141,7 @@ static bool row(void *c, U lang, U i, Row *r) {
     if (event < TRIGGER_COUNT) return rule_row(event, i, r);
     if (c == &about) {
         if (i > 1) return false;
-        *r = (Row){i ? author : "猎人衣橱 3.3.2",author,0,0,ROW_ACTION};
+        *r = (Row){i ? author : "猎人衣橱 3.4-Relink test",author,0,0,ROW_ACTION};
         return true;
     }
     if (i >= (c == &guns || c == &mounts ? 14 : c == &settings ? SETTING_COUNT :
@@ -164,9 +164,6 @@ static bool row(void *c, U lang, U i, Row *r) {
         else if (i == EXPR_STRENGTH)
             *r = (Row){"表情强度","关闭自动眨眼后可调。所有支持表情的外观共用。",
                        NULL,0,ROW_NUMBERS,STEPS+1,0,1,NULL,ROW_NO_WRAP | ((!nmodels || auto_blink) ? ROW_DISABLED : 0)};
-        else if (i == OUTFIT_PLUGIN || i == WEAPON_PLUGIN)
-            *r = (Row){i==OUTFIT_PLUGIN?"人物外观插件 (NRO)":"武器外观插件 (NRO)",
-                       "仅对当前外观运行兼容的插件。",enabled,2,.flags=forge?0:ROW_DISABLED};
         else if (i == SHOW_WST)
             *r = (Row){"腰部防具", "仅控制当前人物外观的 wst.arc，不影响原版防具。", visible, 2,
                        .flags = draw_part && looks[player_look()].part[WAIST] ? 0 : ROW_DISABLED};
@@ -196,7 +193,7 @@ static bool row(void *c, U lang, U i, Row *r) {
         static const char *pages[] = {"", "联机队友外观", "武器外观", "随从猫外观", "变身配置", "管家外观", "设置"};
         static const char *hints[] = {"", "1 与玩家外观同步，2 至 4 按其余房间席位排序。仅本机显示。",
             "按当前武器种类设置外观。", "按出战顺序分别设置两只随从猫的外观。",
-            "每套外观分别设置低血量、勇气和任务开始及两次战败后的变身。", "为自己家中的人物或艾露猫管家选择外观。", "调整腰部、快捷键、外观插件和武器显示。"};
+            "每套外观分别设置低血量、勇气和任务开始及两次战败后的变身。", "为自己家中的人物或艾露猫管家选择外观。", "调整腰部、快捷键和武器显示。"};
         *r = (Row){pages[i], hints[i], 0, 0, ROW_PAGE};
         return true;
     }
@@ -226,8 +223,6 @@ static U get(void *c, U i) {
     if (c == &about || c == &reset_page) return 0;
     U event = rule_index(c);
     if (event < TRIGGER_COUNT) return rule_value(event, i);
-    if (c == &settings && i == OUTFIT_PLUGIN) return forge && run_outfit_plugins;
-    if (c == &settings && i == WEAPON_PLUGIN) return forge && run_plugins;
     if (c == &settings && i == EXPR_BLINK) return auto_blink;
     if (c == &settings && i == EXPR_VOICE) return voice_enabled;
     if (c == &settings && i == EXPR_STRENGTH) return auto_blink ? 0 : __atomic_load_n(&strength,__ATOMIC_RELAXED);
@@ -307,10 +302,6 @@ static void choose(void *c, U i, U v) {
             set_auto_blink(v);
         else if (i == EXPR_VOICE && nmodels)
             voice_enabled=v;
-        else if (i == OUTFIT_PLUGIN && forge)
-            run_outfit_plugins = v;
-        else if (i == WEAPON_PLUGIN && forge)
-            run_plugins = v;
         else if (i == SHORTCUT)
             keys = v;
     } else if (c == &mounts) {

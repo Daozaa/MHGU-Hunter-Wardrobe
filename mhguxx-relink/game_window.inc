@@ -341,7 +341,7 @@ static void window_redraw(U w){
                 snprintf(help,sizeof help,"打开分类  %.*s",(int)game_items[index].folder_end,path);s=help;
             }else if(v<r.label_count){
                 U id=gm.kind<CATEGORIES?ids[gm.kind][v]:0;
-                snprintf(help,sizeof help,"%s%s%s%s",with_plugin[id]?"[NRO] ":"",*path?path:"",*path?" / ":"",r.labels[v]);
+                snprintf(help,sizeof help,"%s%s%s",*path?path:"",*path?" / ":"",r.labels[v]);
                 s=help;
             }
         }else if((r.flags&ROW_LIST) && r.labels && get(gm.current,i)<r.label_count){

@@ -116,12 +116,6 @@ static void unmap_host_file(void *data,uint64_t size){
     UnmapViewOfFile(data);
 }
 
-static char *forge_path(const char *path){
-    wchar_t *name=full_path(path,"");
-    char *utf8=name?narrow(name,CP_UTF8):NULL;
-    free(name);
-    return utf8;
-}
 
 #else
 #include <dirent.h>
@@ -184,7 +178,4 @@ static void unmap_host_file(void *data,uint64_t size){
     munmap(data,(size_t)size);
 }
 
-static char *forge_path(const char *path){
-    return realpath(path,NULL);
-}
 #endif

@@ -16,7 +16,6 @@ static Archive *side_archive(const char *path) {
     return 0;
 }
 static U buckets[512], layer, suit_layer;
-static const char **legacy_file;
 static U key_asset(U id, const char *s) { return (crc(s) ^ id) & 511; }
 static const char *from_pack(U id, const char *s) {
     if (!id || !prefix(s, NXROOT))
@@ -73,18 +72,9 @@ static void discover(U id, char *path, U root, U depth) {
             continue;
         }
         bool nro = strlen(rel)>4 && !strcasecmp(rel+strlen(rel)-4,".nro");
-        bool plugin = !strncasecmp(rel,"plugins/",8) && depth == 1 && nro;
 
-        if ((!plugin && nro) || armor_archive(rel) || !strcasecmp(rel,"wardrobe_id.txt"))
+        if (nro || armor_archive(rel) || !strcasecmp(rel,"wardrobe_id.txt"))
             continue;
-        if (plugin && reserved_plugin(it->name))
-            continue;
-        if (plugin){
-            with_plugin[id] = true;
-            if(!legacy_file[id])legacy_file[id]=keep_path(it->name);
-            bind_companion(id,rel);
-            continue;
-        }
         if (prefix(rel, "arc/weapon/") && depth == 3 && ends(rel, ".arc") && length(it->name) == 7 &&
             (U)(it->name[0] - '0') < 10 && (U)(it->name[1] - '0') < 10 && (U)(it->name[2] - '0') < 10)
             continue;
@@ -125,27 +115,6 @@ static void index_files(void) {
         U n = length(looks[i].dir);
         cp(path, looks[i].dir, n + 1);
         discover(i, path, n, 0);
-    }
-    for (U i = 1; i <= count; i++)
-        if (looks[i].weapon != PALICO && owner[i] && with_plugin[owner[i]]) {
-            with_plugin[i] = true;
-            // Keep the name exactly as supplied. Indicate optional plug-ins in Settings.
-        }
-    if(forge && forge->asset)for(U k=1;k<=assets_used;k++){
-        Asset *a=&assets[k];
-        const char *rel=a->file+a->rel;
-        for(U j=0;j<module_count;j++){
-            Companion *m=modules+j;
-            if(m->owner!=a->owner || !m->handle)continue;
-            char guest[420]=NXROOT;
-            if(!append(guest,sizeof guest,rel))continue;
-            char *path=package_path(a->file);
-            char *host=path?forge_path(path):NULL;free(path);
-            if(host){
-                if(forge->asset(api,m->handle,guest,host))LOG("asset registration failed %s",guest);
-                free(host);
-            }
-        }
     }
     LOG("outfit companions %u", assets_used);
 }
